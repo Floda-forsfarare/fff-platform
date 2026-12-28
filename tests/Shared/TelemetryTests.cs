@@ -43,17 +43,24 @@ public sealed class TelemetryTests(PlatformFixture platform)
         Assert.Contains("[email]", line);
     }
 
-    [Fact]
-    public async Task The_application_exports_no_query_string_in_traces()
+    // The server ends a span after the response is sent, so a slow processor must not fail the test.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(500)]
+    public async Task The_application_exports_no_query_string_in_traces(int delayMs)
     {
         var exported = new ConcurrentQueue<string>();
         await using var app = platform.App(host => host.ConfigureTestServices(services =>
-            services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(new Capture<Activity>(a =>
-                exported.Enqueue(string.Join(' ', a.TagObjects)))))));
+            services.ConfigureOpenTelemetryTracerProvider(tracing => tracing
+                .AddProcessor(new Capture<Activity>(_ => Thread.Sleep(delayMs)))
+                .AddProcessor(new Capture<Activity>(a => exported.Enqueue(string.Join(' ', a.TagObjects)))))));
 
+        // Listeners are process-wide: spans of other requests reach this processor too.
+        await app.CreateClient().GetAsync("/health", TestContext.Current.CancellationToken);
         await app.CreateClient().GetAsync($"/health/{Email}?secret=1", TestContext.Current.CancellationToken);
 
-        var span = Assert.Single(exported, e => e.Contains("url.path"));
+        SpinWait.SpinUntil(() => exported.Any(e => e.Contains("/health/[")), TimeSpan.FromSeconds(10));
+        var span = Assert.Single(exported, e => e.Contains("/health/["));
         Assert.DoesNotContain("secret", span);
         Assert.DoesNotContain(Email, span);
     }
