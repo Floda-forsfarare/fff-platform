@@ -33,11 +33,12 @@ public static class PublicForms
                 new ErrorResponse("too_many_attempts", ["För många försök. Vänta en minut och försök igen."]),
                 SharedJson.Default.ErrorResponse, cancellationToken: cancellationToken);
             // Per form and visitor, so reports and signups do not use up each other's attempts.
-            options.AddPolicy(RateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
-                (context.GetEndpoint()?.DisplayName, VisitorAddress(context)),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = PerMinute, Window = TimeSpan.FromMinutes(1) }));
+            options.AddPolicy(RateLimit, context => PerVisitor((context.GetEndpoint()?.DisplayName, VisitorAddress(context))));
         });
     }
+
+    public static RateLimitPartition<TKey> PerVisitor<TKey>(TKey key) => RateLimitPartition.GetFixedWindowLimiter(
+        key, _ => new FixedWindowRateLimiterOptions { PermitLimit = PerMinute, Window = TimeSpan.FromMinutes(1) });
 
     public static string VisitorAddress(HttpContext context) => context.Connection.RemoteIpAddress?.ToString() ?? "";
 }
