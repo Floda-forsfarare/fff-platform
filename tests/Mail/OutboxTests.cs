@@ -49,24 +49,30 @@ public sealed class OutboxTests(PlatformFixture platform)
     public async Task Two_passes_at_once_never_take_the_same_mail()
     {
         await using var app = await platform.AppAsync();
-        await QueueAsync(app, 15);
-        // Not through the hourly job, whose lease would keep the passes apart.
-        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => PassAsync(app, Cancel)));
-        Assert.Equal(15, app.Service<FakeMailer>().Mails.Count);
-        Assert.Equal(15, app.Service<FakeMailer>().Mails.Select(m => m.Key).Distinct().Count());
+        // Many rounds, since one alone can miss passes that collide. Not through the hourly job, whose
+        // lease would keep them apart.
+        for (var round = 1; round <= 40; round++)
+        {
+            await QueueAsync(app, 2);
+            await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Task.Run(() => PassAsync(app, Cancel), Cancel)));
+            Assert.Equal(2 * round, app.Service<FakeMailer>().Mails.Count);
+        }
+        Assert.Equal(80, app.Service<FakeMailer>().Mails.Select(m => m.Key).Distinct().Count());
     }
 
-    [Fact]
-    public async Task A_pass_cut_short_costs_only_the_mail_in_flight_an_attempt()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pass_cut_short_costs_only_the_mail_in_flight_an_attempt(bool duringTheCall)
     {
         using var deadline = new CancellationTokenSource();
-        await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services => services.AddSingleton<IMailer>(new CutShortMailer(deadline))));
+        await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services => services.AddSingleton<IMailer>(new CutShortMailer(deadline, duringTheCall))));
         await QueueAsync(app, 3);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PassAsync(app, deadline.Token));
 
         var mails = await app.InDbAsync(db => db.Set<OutboxMail>().ToListAsync(Cancel));
-        Assert.All(mails, mail => Assert.Equal(MailStatus.Pending, mail.Status));
-        Assert.Equal([0, 0, 1], mails.Select(mail => mail.Attempts).Order());
+        Assert.Equal(duringTheCall ? 0 : 1, mails.Count(mail => mail.Status == MailStatus.Sent));
+        Assert.Equal(duringTheCall ? [0, 0, 1] : [0, 0], mails.Where(mail => mail.Status == MailStatus.Pending).Select(mail => mail.Attempts).Order());
     }
 
     private static async Task PassAsync(TestApp app, CancellationToken cancellationToken)
@@ -75,13 +81,14 @@ public sealed class OutboxTests(PlatformFixture platform)
         await scope.ServiceProvider.GetRequiredService<SendDueMail>().RunAsync(cancellationToken);
     }
 
-    /// <summary>The time is up while the provider has the mail.</summary>
-    private sealed class CutShortMailer(CancellationTokenSource deadline) : IMailer
+    /// <summary>The time is up while the provider has the mail, or as soon as it has taken it.</summary>
+    private sealed class CutShortMailer(CancellationTokenSource deadline, bool duringTheCall) : IMailer
     {
         public async Task<SendOutcome> SendAsync(string to, RenderedMail mail, string idempotencyKey, CancellationToken cancellationToken)
         {
             await deadline.CancelAsync();
-            cancellationToken.ThrowIfCancellationRequested();
+            if (duringTheCall)
+                cancellationToken.ThrowIfCancellationRequested();
             return new Sent();
         }
     }

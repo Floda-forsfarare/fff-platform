@@ -25,6 +25,13 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
         var due = await ClaimAsync(now, Math.Min(Batch, room), cancellationToken);
         for (var i = 0; i < due.Count; i++)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                foreach (var waiting in due.Skip(i))
+                    waiting.Wait("The pass was cut short", now);
+                await db.SaveChangesAsync(CancellationToken.None);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             var mail = due[i];
             switch (await SendAsync(mail, cancellationToken))
             {
@@ -49,14 +56,8 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
                     await db.SaveChangesAsync(CancellationToken.None);
                     return;
             }
-            if (cancellationToken.IsCancellationRequested)
-            {
-                foreach (var waiting in due.Skip(i + 1))
-                    waiting.Wait("The pass was cut short", now);
-            }
             // Not the pass's token: what was sent, and what was not, must be written down.
             await db.SaveChangesAsync(CancellationToken.None);
-            cancellationToken.ThrowIfCancellationRequested();
         }
     }
 
