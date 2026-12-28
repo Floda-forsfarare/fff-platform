@@ -42,6 +42,7 @@ public static class ClubhouseKeysModule
             return;
         }
         builder.AddValidatedOptions<ParakeyOptions>("Parakey");
+        builder.Services.AddOptions<ParakeyOptions>().Validate(parakey => !parakey.Accesses.Values.Any(string.IsNullOrWhiteSpace), "Parakey:Accesses has a season without an id");
         builder.Services.AddHttpClient<IDoorSystem, Parakey>((services, http) =>
         {
             http.BaseAddress = new("https://api.parakey.co/");

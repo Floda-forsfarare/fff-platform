@@ -201,6 +201,13 @@ public sealed class ClubhouseKeyTests(PlatformFixture platform)
         Assert.Contains("season 2028", failure.Message);
     }
 
+    [Fact]
+    public async Task A_blank_access_stops_the_start()
+    {
+        await using var app = await platform.AppAsync(host => host.UseSetting("ExternalServices:Fake", "false").UseSetting("Parakey:Accesses:2027", " "));
+        Assert.Contains("Parakey:Accesses", Assert.ThrowsAny<Exception>(() => app.CreateClient()).ToString());
+    }
+
     private async Task<ClubhouseKey> NilsKeyAsync(int season)
     {
         await using var app = await platform.AppAsync();
