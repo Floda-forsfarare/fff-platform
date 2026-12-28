@@ -43,6 +43,7 @@ public static class AccountsModule
             .AddScoped<AccessRules>()
             .AddScoped<LoginCodes>()
             .AddScoped<RequestLoginCode>()
+            .AddScoped<EndSessions>()
             .AddScoped<SignIn>()
             .AddScoped<IHourlyJob, AccountsJob>();
 

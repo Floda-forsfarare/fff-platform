@@ -45,21 +45,25 @@ public static class Session
     public static Access AccessOf(this HttpContext context) =>
         context.Features.Get<Access>() ?? throw new InvalidOperationException("Nobody is signed in");
 
-    /// <summary>Ends all the account's sessions, or a copy of the cookie would go on working.</summary>
-    public static async Task EndAsync(HttpContext context, UserManager<Account> accounts)
+    /// <summary>Also when the session gives nothing just now: the membership may come back, and the session with it.</summary>
+    public static async Task EndAsync(HttpContext context, EndSessions endSessions)
     {
-        if (await accounts.GetUserAsync(context.User) is { } account && !(await accounts.UpdateSecurityStampAsync(account)).Succeeded)
-            throw new InvalidOperationException("The sessions could not be ended");
+        if (context.Features.Get<CookieAccount>() is { } account)
+            await endSessions.OfAsync(account.Id, context.RequestAborted);
         await context.SignOutAsync();
     }
+
+    /// <summary>Whose cookie it is, when no logout or other change has ended it.</summary>
+    private sealed record CookieAccount(Guid Id);
 
     private static async Task ValidateAsync(CookieValidatePrincipalContext context)
     {
         var (services, principal) = (context.HttpContext.RequestServices, context.Principal!);
         var account = await services.GetRequiredService<UserManager<Account>>().GetUserAsync(principal);
-        var access = account is null || account.SecurityStamp != principal.FindFirstValue(Stamp)
-            ? null
-            : await services.GetRequiredService<AccessRules>().OfAsync(account.Email!, context.HttpContext.RequestAborted);
+        var isCurrent = account is not null && account.SecurityStamp == principal.FindFirstValue(Stamp);
+        if (isCurrent)
+            context.HttpContext.Features.Set(new CookieAccount(account!.Id));
+        var access = isCurrent ? await services.GetRequiredService<AccessRules>().OfAsync(account!.Email!, context.HttpContext.RequestAborted) : null;
         var signedInAt = DateTimeOffset.FromUnixTimeSeconds(long.Parse(principal.FindFirstValue(SignedInAt)!, CultureInfo.InvariantCulture));
         if (access is null || services.GetRequiredService<TimeProvider>().GetUtcNow() - signedInAt > access.SessionLength)
         {

@@ -35,6 +35,6 @@ public sealed class Members(PlatformDbContext db, TimeProvider time) : IMembers
             .Select(x => new { x.Person.Id, x.Person.FirstName, x.Person.LastName, x.Person.BirthYear })
             .Take(50).ToListAsync(cancellationToken);
         // Who has paid for this year and the next is in both signups: the newest counts.
-        return [.. people.DistinctBy(p => (p.FirstName, p.LastName, p.BirthYear)).Select(p => new MemberPerson(p.Id, p.FirstName, p.LastName))];
+        return [.. people.DistinctBy(p => (p.FirstName.ToUpperInvariant(), p.LastName.ToUpperInvariant(), p.BirthYear)).Select(p => new MemberPerson(p.Id, p.FirstName, p.LastName))];
     }
 }

@@ -49,7 +49,7 @@ public sealed partial class LoginTests(PlatformFixture platform)
     internal static async Task<HttpStatusCode> MeStatusAsync(HttpClient browser) => (await browser.GetAsync("/api/me", Cancel)).StatusCode;
 
     /// <summary>A paid family for 2027: Nils who signed up, Maja with an address of her own and Olle without.</summary>
-    internal static async Task AddFamilyAsync(TestApp app, bool paid = true, int season = 2027)
+    internal static async Task AddFamilyAsync(TestApp app, bool paid = true, int season = 2027, string lastName = "Svensson")
     {
         var now = app.Clock.Now;
         var signup = new Signup(PriceList.Club.Plan("familj")!, [Member("Nils", "Nils@Example.com"), Member("Maja", "maja@example.com"), Member("Olle", null)]);
@@ -62,8 +62,8 @@ public sealed partial class LoginTests(PlatformFixture platform)
             return await db.SaveChangesAsync(Cancel);
         });
 
-        static NewMember Member(string name, string? email) =>
-            new(name, "Svensson", Personnummer.Parse("19850314-2393")!, email is null ? null : Email.Parse(email), null, false, false, [], null, null);
+        NewMember Member(string name, string? email) =>
+            new(name, lastName, Personnummer.Parse("19850314-2393")!, email is null ? null : Email.Parse(email), null, false, false, [], null, null);
     }
 
     [Fact]
@@ -238,6 +238,30 @@ public sealed partial class LoginTests(PlatformFixture platform)
     }
 
     [Fact]
+    public async Task Signing_out_twice_at_once_works()
+    {
+        await using var app = await AppAsync();
+        using var browser = await SignedInAsync(app, Board);
+        var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => browser.PostAsync("/api/logout", null, Cancel)));
+        Assert.All(answers, answer => Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode));
+        Assert.Equal(HttpStatusCode.Unauthorized, await MeStatusAsync(browser));
+    }
+
+    [Fact]
+    public async Task Signing_out_without_a_membership_ends_the_sessions_for_when_it_comes_back()
+    {
+        await using var app = await AppAsync();
+        await AddFamilyAsync(app);
+        app.Clock.Now = new(2027, 12, 20, 12, 0, 0, TimeSpan.Zero);
+        using var copy = await SignedInAsync(app, Nils);
+        using var browser = await SignedInAsync(app, Nils);
+        app.Clock.Now = new(2028, 1, 2, 12, 0, 0, TimeSpan.Zero);
+        await browser.PostAsync("/api/logout", null, Cancel);
+        await AddFamilyAsync(app, season: 2028);
+        Assert.Equal(HttpStatusCode.Unauthorized, await MeStatusAsync(copy));
+    }
+
+    [Fact]
     public async Task One_address_cannot_use_up_everyones_mail()
     {
         await using var app = await AppAsync();
@@ -281,7 +305,7 @@ public sealed partial class LoginTests(PlatformFixture platform)
         await using var app = await AppAsync();
         await AddFamilyAsync(app);
         app.Clock.Now = new(2027, 12, 10, 12, 0, 0, TimeSpan.Zero);
-        await AddFamilyAsync(app, season: 2028);
+        await AddFamilyAsync(app, season: 2028, lastName: "svensson");
         using var browser = await SignedInAsync(app, Nils);
         var me = await browser.GetFromJsonAsync<JsonElement>("/api/me", Cancel);
         Assert.Equal(["Nils", "Olle"], me.GetProperty("people").EnumerateArray().Select(p => p.GetProperty("firstName").GetString()));

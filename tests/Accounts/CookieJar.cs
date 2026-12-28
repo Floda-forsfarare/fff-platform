@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Fff.Platform.Tests.Accounts;
 
 /// <summary>
@@ -6,11 +8,11 @@ namespace Fff.Platform.Tests.Accounts;
 /// </summary>
 internal sealed class CookieJar : DelegatingHandler
 {
-    private readonly Dictionary<string, string> _cookies = [];
+    private readonly ConcurrentDictionary<string, string> _cookies = [];
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (_cookies.Count > 0)
+        if (!_cookies.IsEmpty)
             request.Headers.Add("Cookie", string.Join("; ", _cookies.Select(cookie => $"{cookie.Key}={cookie.Value}")));
         var response = await base.SendAsync(request, cancellationToken);
         if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
@@ -19,7 +21,7 @@ internal sealed class CookieJar : DelegatingHandler
                 var (name, value) = cookie.Split(';')[0].Split('=', 2) is [var n, var v] ? (n, v) : throw new InvalidOperationException("Not a cookie");
                 // The server deletes one by emptying it.
                 if (value.Length == 0)
-                    _cookies.Remove(name);
+                    _cookies.TryRemove(name, out _);
                 else
                     _cookies[name] = value;
             }
