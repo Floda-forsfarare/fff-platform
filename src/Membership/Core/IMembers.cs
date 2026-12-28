@@ -25,14 +25,16 @@ public sealed class Members(PlatformDbContext db, TimeProvider time) : IMembers
         var lower = address.ToLowerInvariant();
         // Who joins in December for the next year is a member at once.
         var year = SwedishTime.Date(time.GetUtcNow()).Year;
-        return await db.Set<Household>()
+        var people = await db.Set<Household>()
             .Where(h => h.PaidAt != null && h.Season >= year)
             .SelectMany(h => h.People, (h, p) => new { Household = h, Person = p })
             .Where(x => x.Person.Email != null
                 ? x.Person.Email.ToLower() == lower
                 : x.Household.People.Any(first => first.Position == 0 && first.Email!.ToLower() == lower))
-            .OrderBy(x => x.Household.Season).ThenBy(x => x.Person.Position)
-            .Select(x => new MemberPerson(x.Person.Id, x.Person.FirstName, x.Person.LastName))
+            .OrderByDescending(x => x.Household.Season).ThenBy(x => x.Person.Position)
+            .Select(x => new { x.Person.Id, x.Person.FirstName, x.Person.LastName, x.Person.BirthYear })
             .Take(50).ToListAsync(cancellationToken);
+        // Who has paid for this year and the next is in both signups: the newest counts.
+        return [.. people.DistinctBy(p => (p.FirstName, p.LastName, p.BirthYear)).Select(p => new MemberPerson(p.Id, p.FirstName, p.LastName))];
     }
 }

@@ -45,6 +45,14 @@ public static class Session
     public static Access AccessOf(this HttpContext context) =>
         context.Features.Get<Access>() ?? throw new InvalidOperationException("Nobody is signed in");
 
+    /// <summary>Ends all the account's sessions, or a copy of the cookie would go on working.</summary>
+    public static async Task EndAsync(HttpContext context, UserManager<Account> accounts)
+    {
+        if (await accounts.GetUserAsync(context.User) is { } account && !(await accounts.UpdateSecurityStampAsync(account)).Succeeded)
+            throw new InvalidOperationException("The sessions could not be ended");
+        await context.SignOutAsync();
+    }
+
     private static async Task ValidateAsync(CookieValidatePrincipalContext context)
     {
         var (services, principal) = (context.HttpContext.RequestServices, context.Principal!);

@@ -5,6 +5,8 @@ public sealed class LoginCode
 {
     public const int MaxAttempts = 5;
     public const int MaxPerHour = 5;
+    /// <summary>Well under the day's mail budget, so that asking for one address does not stop everyone else's mail.</summary>
+    public const int MaxPerDay = 15;
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
     private LoginCode() { }

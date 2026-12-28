@@ -1,6 +1,6 @@
 using Fff.Platform.Accounts.Core;
 using Fff.Platform.Shared;
-using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Fff.Platform.Accounts.Endpoints;
@@ -53,9 +53,9 @@ public static class AccountEndpoints
             .Produces(StatusCodes.Status204NoContent).Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
 
         // Open, so that signing out works also when the session is over.
-        api.MapPost("/logout", async (HttpContext context) =>
+        api.MapPost("/logout", async (HttpContext context, UserManager<Account> accounts) =>
         {
-            await context.SignOutAsync();
+            await Session.EndAsync(context, accounts);
             return Results.NoContent();
         }).Produces(StatusCodes.Status204NoContent).AllowAnonymous();
 

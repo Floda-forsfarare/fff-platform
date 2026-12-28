@@ -1,5 +1,6 @@
 using Fff.Platform.Mail.Core;
 using Fff.Platform.Shared;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Fff.Platform.Accounts.Core;
@@ -9,7 +10,7 @@ namespace Fff.Platform.Accounts.Core;
 /// long, so it does not tell who is a member: it never waits for the mail provider, unless the answer
 /// time is zero and there is nothing to hide it in.
 /// </summary>
-public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, LoginCodes codes, IMailbox mailbox, IOptions<AccountOptions> options, AccountsTelemetry telemetry)
+public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, LoginCodes codes, IMailbox mailbox, IOptions<AccountOptions> options, TimeProvider time, AccountsTelemetry telemetry)
 {
     public async Task<Failure?> RunAsync(string? address, CancellationToken cancellationToken)
     {
@@ -29,7 +30,8 @@ public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, L
         }
         // Together, so that a code is never saved without its mail.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (await codes.NewAsync(email.Address, cancellationToken) is not { } code)
+        // The new code locks the address's row, so requests at once are counted one by one. Refused, it is rolled back.
+        if (await codes.NewAsync(email.Address, cancellationToken) is not { } code || await HasHadTheDaysMailsAsync(email.Address, cancellationToken))
         {
             telemetry.Login("too_many_codes");
             return;
@@ -42,5 +44,11 @@ public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, L
         var sending = mailbox.SendDueAsync();
         if (waitForMail)
             await sending;
+    }
+
+    private async Task<bool> HasHadTheDaysMailsAsync(string address, CancellationToken cancellationToken)
+    {
+        var dayAgo = time.GetUtcNow().AddDays(-1);
+        return await db.Set<OutboxMail>().CountAsync(mail => mail.Template == LoginCodeMail.TemplateName && mail.To == address && mail.CreatedAt > dayAgo, cancellationToken) >= LoginCode.MaxPerDay;
     }
 }

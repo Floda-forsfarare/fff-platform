@@ -20,6 +20,12 @@ public sealed class SignIn(UserManager<Account> accounts, AccessRules access, Lo
         }
 
         var account = await accounts.FindByEmailAsync(email.Address);
+        // Identity takes some letters as the same, such as "s" and "ſ". Only the very address was shown.
+        if (account is not null && account.Email != email.Address)
+        {
+            telemetry.Login("wrong_code");
+            return WrongCode;
+        }
         var isNew = account is null;
         account ??= Account.New(email.Address);
         account.LastSignInAt = time.GetUtcNow();

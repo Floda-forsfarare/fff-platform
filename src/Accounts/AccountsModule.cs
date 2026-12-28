@@ -55,6 +55,8 @@ public static class AccountsModule
 
         // In the database, or every restart would sign everyone out.
         var keys = builder.Services.AddDataProtection().SetApplicationName("fff-platform").PersistKeysToDbContext<PlatformDbContext>();
+        // It reads the keys when the application starts, which would wait for the database to wake. They are read when first used.
+        builder.Services.Remove(builder.Services.Single(service => service.ImplementationType?.Name == "DataProtectionHostedService"));
         if (!builder.UsesFakes())
             builder.AddValidatedOptions<AccountSecrets>("Accounts");
         if (builder.Configuration["Accounts:KeyCertificate"] is { Length: > 0 } certificate)

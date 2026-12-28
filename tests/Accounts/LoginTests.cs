@@ -9,7 +9,6 @@ using Fff.Platform.Membership.Core;
 using Fff.Platform.Shared;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,28 +17,28 @@ namespace Fff.Platform.Tests.Accounts;
 
 public sealed partial class LoginTests(PlatformFixture platform)
 {
-    private const string Board = "board@example.com";
-    private const string Nils = "nils@example.com";
+    internal const string Board = "board@example.com";
+    internal const string Nils = "nils@example.com";
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     private Task<TestApp> AppAsync() => platform.AppAsync(host => host.UseSetting("Accounts:BoardEmails", $"other@example.com, {Board}"));
 
-    /// <summary>A browser: it keeps the session cookie, which is only sent over https.</summary>
-    private static HttpClient Browser(TestApp app) => app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new("https://api.example") });
+    /// <summary>A browser: it keeps cookies, and does not follow redirects, so that a test can see them.</summary>
+    internal static HttpClient Browser(TestApp app) => app.CreateDefaultClient(new Uri("https://api.example"), new CookieJar());
 
-    private static Task<HttpResponseMessage> AskForCodeAsync(HttpClient browser, string email) => browser.PostAsJsonAsync("/api/login/code", new { email }, Cancel);
+    internal static Task<HttpResponseMessage> AskForCodeAsync(HttpClient browser, string email) => browser.PostAsJsonAsync("/api/login/code", new { email }, Cancel);
 
-    private static Task<HttpResponseMessage> LoginAsync(HttpClient browser, string email, string code) => browser.PostAsJsonAsync("/api/login", new { email, code }, Cancel);
+    internal static Task<HttpResponseMessage> LoginAsync(HttpClient browser, string email, string code) => browser.PostAsJsonAsync("/api/login", new { email, code }, Cancel);
 
-    private static string LastCode(TestApp app) => Code().Match(app.Service<FakeMailer>().Mails.Last().Mail.Text).Value;
+    internal static string LastCode(TestApp app) => Code().Match(app.Service<FakeMailer>().Mails.Last().Mail.Text).Value;
 
     [GeneratedRegex("[0-9]{6}")]
     private static partial Regex Code();
 
-    private static string AnotherThan(string code) => code == "000000" ? "000001" : "000000";
+    internal static string AnotherThan(string code) => code == "000000" ? "000001" : "000000";
 
-    private static async Task<HttpClient> SignedInAsync(TestApp app, string email)
+    internal static async Task<HttpClient> SignedInAsync(TestApp app, string email)
     {
         var browser = Browser(app);
         Assert.Equal(HttpStatusCode.NoContent, (await AskForCodeAsync(browser, email)).StatusCode);
@@ -47,14 +46,14 @@ public sealed partial class LoginTests(PlatformFixture platform)
         return browser;
     }
 
-    private static async Task<HttpStatusCode> MeStatusAsync(HttpClient browser) => (await browser.GetAsync("/api/me", Cancel)).StatusCode;
+    internal static async Task<HttpStatusCode> MeStatusAsync(HttpClient browser) => (await browser.GetAsync("/api/me", Cancel)).StatusCode;
 
     /// <summary>A paid family for 2027: Nils who signed up, Maja with an address of her own and Olle without.</summary>
-    private static async Task AddFamilyAsync(TestApp app, bool paid = true)
+    internal static async Task AddFamilyAsync(TestApp app, bool paid = true, int season = 2027)
     {
         var now = app.Clock.Now;
         var signup = new Signup(PriceList.Club.Plan("familj")!, [Member("Nils", "Nils@Example.com"), Member("Maja", "maja@example.com"), Member("Olle", null)]);
-        var household = Household.New(signup, PriceList.Club, new(2027), app.Service<PersonnummerSealer>(), now);
+        var household = Household.New(signup, PriceList.Club, new(season), app.Service<PersonnummerSealer>(), now);
         if (paid)
             household.Paid(now);
         await app.InDbAsync(async db =>
@@ -225,6 +224,84 @@ public sealed partial class LoginTests(PlatformFixture platform)
         var response = await Browser(app).GetAsync("/api/me", Cancel);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("not_signed_in", (await response.Content.ReadFromJsonAsync<ErrorResponse>(Cancel))!.Code);
+    }
+
+    [Fact]
+    public async Task Signing_out_ends_every_session_also_a_copied_cookie()
+    {
+        await using var app = await AppAsync();
+        using var copy = await SignedInAsync(app, Board);
+        using var browser = await SignedInAsync(app, Board);
+        Assert.Equal(HttpStatusCode.OK, await MeStatusAsync(copy));
+        await browser.PostAsync("/api/logout", null, Cancel);
+        Assert.Equal(HttpStatusCode.Unauthorized, await MeStatusAsync(copy));
+    }
+
+    [Fact]
+    public async Task One_address_cannot_use_up_everyones_mail()
+    {
+        await using var app = await AppAsync();
+        for (var hour = 0; hour < 6; hour++)
+        {
+            for (var i = 0; i < LoginCode.MaxPerHour; i++)
+                await AskAsync(Board);
+            app.Clock.Now += TimeSpan.FromHours(1);
+        }
+        var mailer = app.Service<FakeMailer>();
+        Assert.Equal(LoginCode.MaxPerDay, mailer.Mails.Count);
+        await AskAsync("other@example.com");
+        Assert.Equal("other@example.com", mailer.Mails.Last().To);
+        app.Clock.Now += TimeSpan.FromDays(1);
+        await AskAsync(Board);
+        Assert.Equal(Board, mailer.Mails.Last().To);
+
+        // Past the limit for each visitor, which someone with many addresses is.
+        async Task AskAsync(string address)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<RequestLoginCode>().RunAsync(address, Cancel));
+        }
+    }
+
+    [Fact]
+    public async Task An_address_that_only_looks_the_same_does_not_open_the_account()
+    {
+        const string Lookalike = "ro\u017f@example.com";
+        await using var app = await platform.AppAsync(host => host.UseSetting("Accounts:BoardEmails", $"ros@example.com,{Lookalike}"));
+        using var owner = await SignedInAsync(app, "ros@example.com");
+        using var other = Browser(app);
+        await AskForCodeAsync(other, Lookalike);
+        Assert.Equal(HttpStatusCode.BadRequest, (await LoginAsync(other, Lookalike, LastCode(app))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await MeStatusAsync(other));
+    }
+
+    [Fact]
+    public async Task Who_has_paid_for_two_years_is_listed_once()
+    {
+        await using var app = await AppAsync();
+        await AddFamilyAsync(app);
+        app.Clock.Now = new(2027, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        await AddFamilyAsync(app, season: 2028);
+        using var browser = await SignedInAsync(app, Nils);
+        var me = await browser.GetFromJsonAsync<JsonElement>("/api/me", Cancel);
+        Assert.Equal(["Nils", "Olle"], me.GetProperty("people").EnumerateArray().Select(p => p.GetProperty("firstName").GetString()));
+    }
+
+    [Theory]
+    [InlineData("/api/login/code")]
+    [InlineData("/api/login")]
+    public async Task An_address_with_control_characters_is_refused(string path)
+    {
+        await using var app = await AppAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Browser(app).PostAsJsonAsync(path, new { email = "a\0@b.se", code = "123456" }, Cancel)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Starting_does_not_wait_for_the_keys_in_the_database()
+    {
+        await using var app = await AppAsync();
+        Assert.Equal(HttpStatusCode.OK, (await Browser(app).GetAsync("/health", Cancel)).StatusCode);
+        Assert.Equal(0, await app.InDbAsync(db => db.Set<DataProtectionKey>().CountAsync(Cancel)));
     }
 
     [Fact]
