@@ -20,6 +20,7 @@ src/
     Endpoints/          routes, request and response types
     Core/               use cases, domain types, entities, interfaces to external services
     Infrastructure/     entity configuration, implementations of those interfaces
+  Migrations/           generated: `dotnet ef migrations add <Name> --project src -o Migrations`
   Shared/               DbContext, Result, telemetry setup, helpers used by several slices
 tests/<Feature>/        mirrors src/
 ```
@@ -106,7 +107,8 @@ Domain-driven, with a functional style inside. Guidelines, not law: prefer what 
 - One `SaveChangesAsync` per use case. Raw SQL only where locking or atomicity is the point, always
   parameterised.
 - Read with `Select` and without tracking. No lazy loading. Every list query has a limit.
-- Only EF Core migrations change the schema. CI runs them before the deploy, so each must work with
+- Only EF Core migrations change the schema. CI runs them before the deploy (the image with
+  `migrate`), so each must work with
   the version still running: add first, remove in a later release.
 
 ## Privacy
@@ -137,7 +139,8 @@ Domain-driven, with a functional style inside. Guidelines, not law: prefer what 
 
 ## Environments
 
-- **Local:** Postgres in a container, external services faked. Starts with one command, no secrets.
+- **Local:** Postgres in a container, external services faked (`ExternalServices:Fake`). Starts with the
+  one command in `compose.yaml`, no secrets.
 - **Test:** own database, made-up members, Stripe test mode. No real door keys, and mail only to an
   allowlist. Never copy production data here.
 - **Production:** the real services.

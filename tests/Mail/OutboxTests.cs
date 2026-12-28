@@ -1,0 +1,145 @@
+using System.Net;
+using System.Text.Json;
+using Fff.Platform.FaultReports;
+using Fff.Platform.FaultReports.Core;
+using Fff.Platform.Mail;
+using Fff.Platform.Mail.Core;
+using Fff.Platform.Mail.Infrastructure;
+using Fff.Platform.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace Fff.Platform.Tests.Mail;
+
+public sealed class OutboxTests(PlatformFixture platform)
+{
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    private static async Task QueueAsync(TestApp app, int count = 1)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var mailbox = scope.ServiceProvider.GetRequiredService<IMailbox>();
+        for (var i = 0; i < count; i++)
+            mailbox.Queue(Email.Parse($"member{i}@example.com")!, FaultReportMail.TemplateName,
+                new FaultReportMailPayload("FEL-1", "Lampa", "", [], null, null, true), FaultReportsJson.Default.FaultReportMailPayload);
+        await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().SaveChangesAsync(Cancel);
+    }
+
+    private static Task<OutboxMail> MailAsync(TestApp app) => app.InDbAsync(db => db.Set<OutboxMail>().SingleAsync(Cancel));
+
+    [Fact]
+    public async Task A_queued_mail_is_sent_once_under_its_own_key()
+    {
+        await using var app = await platform.AppAsync();
+        await QueueAsync(app);
+
+        await app.RunHourlyJobsAsync();
+        await app.RunHourlyJobsAsync();
+
+        var (to, _, key) = Assert.Single(app.Service<FakeMailer>().Mails);
+        var mail = await MailAsync(app);
+        Assert.Equal("member0@example.com", to);
+        Assert.Equal($"outbox_mail/{mail.Id}", key);
+        Assert.Equal(MailStatus.Sent, mail.Status);
+    }
+
+    [Fact]
+    public async Task Two_passes_at_once_never_take_the_same_mail()
+    {
+        await using var app = await platform.AppAsync();
+        await QueueAsync(app, 15);
+        await Task.WhenAll(app.RunHourlyJobsAsync(), app.RunHourlyJobsAsync(), app.RunHourlyJobsAsync());
+        Assert.Equal(15, app.Service<FakeMailer>().Mails.Count);
+        Assert.Equal(15, app.Service<FakeMailer>().Mails.Select(m => m.Key).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_failure_waits_longer_each_time_and_gives_up_after_eight()
+    {
+        await using var app = await platform.AppAsync();
+        await QueueAsync(app);
+        app.Service<FakeMailer>().Outcome = new TryLater("no answer for member0@example.com");
+
+        await app.RunHourlyJobsAsync();
+        var first = await MailAsync(app);
+        Assert.Equal((MailStatus.Pending, app.Clock.Now.AddMinutes(1), "no answer for [email]"), (first.Status, first.NextAttemptAt, first.LastError));
+
+        for (var i = 0; i < 10; i++)
+        {
+            app.Clock.Now += TimeSpan.FromHours(6);
+            await app.RunHourlyJobsAsync();
+        }
+        var last = await MailAsync(app);
+        Assert.Equal((MailStatus.Failed, 8), (last.Status, last.Attempts));
+    }
+
+    [Fact]
+    public async Task A_pause_makes_every_mail_wait_and_costs_no_attempt()
+    {
+        await using var app = await platform.AppAsync();
+        await QueueAsync(app, 3);
+        var until = app.Clock.Now.AddHours(2);
+        app.Service<FakeMailer>().Outcome = new Paused(until, "quota", NeedsPerson: false);
+
+        await app.RunHourlyJobsAsync();
+
+        var mails = await app.InDbAsync(db => db.Set<OutboxMail>().ToListAsync(Cancel));
+        Assert.All(mails, m => Assert.Equal((MailStatus.Pending, 0, until), (m.Status, m.Attempts, m.NextAttemptAt)));
+    }
+
+    [Fact]
+    public async Task The_days_budget_holds_and_the_rest_goes_the_next_day()
+    {
+        await using var app = await platform.AppAsync();
+        await QueueAsync(app, 100);
+        for (var i = 0; i < 8; i++)
+            await app.RunHourlyJobsAsync();
+        Assert.Equal(95, app.Service<FakeMailer>().Mails.Count);
+
+        app.Clock.Now += TimeSpan.FromDays(1);
+        await app.RunHourlyJobsAsync();
+        Assert.Equal(100, app.Service<FakeMailer>().Mails.Count);
+    }
+
+    [Fact]
+    public async Task Settled_mail_is_deleted_after_thirty_days()
+    {
+        await using var app = await platform.AppAsync();
+        await QueueAsync(app);
+        await app.RunHourlyJobsAsync();
+        app.Clock.Now += TimeSpan.FromDays(31);
+        await app.RunHourlyJobsAsync();
+        Assert.Equal(0, await app.InDbAsync(db => db.Set<OutboxMail>().CountAsync(Cancel)));
+    }
+
+    [Theory]
+    [InlineData(200, "{}", typeof(Sent))]
+    [InlineData(422, """{"name":"validation_error","message":"nobody@example.com"}""", typeof(Refused))]
+    [InlineData(429, """{"name":"daily_quota_exceeded"}""", typeof(Paused))]
+    [InlineData(403, """{"name":"invalid_api_key"}""", typeof(Paused))]
+    [InlineData(500, "not json", typeof(TryLater))]
+    [InlineData(409, """{"name":"concurrent_idempotent_requests"}""", typeof(TryLater))]
+    public async Task Resend_answers_are_read(int status, string body, Type expected)
+    {
+        HttpRequestMessage? sent = null;
+        string? json = null;
+        using var http = new HttpClient(new StubHandler(async request =>
+        {
+            (sent, json) = (request, await request.Content!.ReadAsStringAsync());
+            return new((HttpStatusCode)status) { Content = new StringContent(body, null, "application/json") };
+        }));
+        var mailer = new ResendMailer(http, Options.Create(new ResendOptions { ApiKey = "key" }),
+            Options.Create(new MailOptions { From = "Klubben <a@example.com>", ReplyTo = "b@example.com" }), new TestClock());
+
+        var outcome = await mailer.SendAsync("nobody@example.com", new("Å", "text", "<p>html</p>"), "outbox_mail/1", Cancel);
+
+        object? value = outcome switch { Sent s => s, Refused r => r, Paused p => p, TryLater t => t };
+        Assert.IsType(expected, value);
+        Assert.DoesNotContain("nobody@", value.ToString());
+        Assert.Equal("outbox_mail/1", sent!.Headers.GetValues("Idempotency-Key").Single());
+        using var document = JsonDocument.Parse(json!);
+        Assert.Equal("nobody@example.com", document.RootElement.GetProperty("to")[0].GetString());
+        Assert.Equal("b@example.com", document.RootElement.GetProperty("reply_to").GetString());
+    }
+}

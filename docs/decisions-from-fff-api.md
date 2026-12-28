@@ -118,7 +118,8 @@ version. Written on 2026-12-25 from its code, comments, tests and migrations. It
 - **Keep:** The form's limit of 10 attempts a minute, per visitor address and per email address.
 - **Change:** One application in a container instead of a Worker. The Worker's connection per request,
   hand-written log exporter and 10 ms CPU limit go away with it.
-- **Change:** EF Core migrations replace the SQL files. The first one must take over the live tables.
+- **Change:** EF Core migrations replace the SQL files, in a new, empty database. At the switch the rows of
+  `fault_report` are copied over; everything else there is test data.
 - **Change:** Test against real Postgres only. The old API also had SQLite and in-memory stores.
 
 ## IdrottsArenan
