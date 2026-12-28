@@ -17,7 +17,7 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228083733_Initial";
+    public override string LastMigrationId => "20261228084113_Membership";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -145,6 +145,166 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("outbox_mail");
             });
 
+        modelBuilder.Entity("Fff.Platform.Membership.Core.Household", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset?>("AlertedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("alerted_at");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateTimeOffset?>("InSheetAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("in_sheet_at");
+
+                b.Property<DateTimeOffset?>("PaidAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("paid_at");
+
+                b.Property<string>("PlanName")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("plan_name");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("reference");
+
+                b.Property<int>("Season")
+                    .HasColumnType("integer")
+                    .HasColumnName("season");
+
+                b.Property<int>("Total")
+                    .HasColumnType("integer")
+                    .HasColumnName("total");
+
+                b.ComplexCollection(typeof(List<Dictionary<string, object>>), "Lines", "Fff.Platform.Membership.Core.Household.Lines#FeeLine", b1 =>
+                    {
+                        b1.IsRequired();
+
+                        b1.Property<int>("Amount");
+
+                        b1.Property<string>("Label")
+                            .IsRequired();
+
+                        b1
+                            .ToJson("lines")
+                            .HasColumnType("jsonb");
+                    });
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedAt")
+                    .HasDatabaseName("household_unpaid")
+                    .HasFilter("paid_at is null");
+
+                b.HasIndex("PaidAt")
+                    .HasDatabaseName("household_not_in_sheet")
+                    .HasFilter("in_sheet_at is null");
+
+                b.ToTable("household");
+            });
+
+        modelBuilder.Entity("Fff.Platform.Membership.Core.Payment", b =>
+            {
+                b.Property<string>("CheckoutId")
+                    .HasColumnType("text")
+                    .HasColumnName("checkout_id");
+
+                b.Property<int>("Amount")
+                    .HasColumnType("integer")
+                    .HasColumnName("amount");
+
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<DateTimeOffset>("PaidAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("paid_at");
+
+                b.HasKey("CheckoutId");
+
+                b.HasIndex("HouseholdId");
+
+                b.ToTable("payment");
+            });
+
+        modelBuilder.Entity("Fff.Platform.Membership.Core.Person", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("BirthYear")
+                    .HasColumnType("integer")
+                    .HasColumnName("birth_year");
+
+                b.Property<bool>("CompetitionLicence")
+                    .HasColumnType("boolean")
+                    .HasColumnName("competition_licence");
+
+                b.Property<string>("Email")
+                    .HasColumnType("text")
+                    .HasColumnName("email");
+
+                b.Property<string>("FirstName")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("first_name");
+
+                b.Property<string>("GuardianContact")
+                    .HasColumnType("text")
+                    .HasColumnName("guardian_contact");
+
+                b.Property<string>("GuardianName")
+                    .HasColumnType("text")
+                    .HasColumnName("guardian_name");
+
+                b.Property<int?>("GymPrice")
+                    .HasColumnType("integer")
+                    .HasColumnName("gym_price");
+
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<string>("LastName")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("last_name");
+
+                b.PrimitiveCollection<List<string>>("PaddlingGroups")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("paddling_groups");
+
+                b.Property<string>("Phone")
+                    .HasColumnType("text")
+                    .HasColumnName("phone");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<string>("SealedPersonnummer")
+                    .HasColumnType("text")
+                    .HasColumnName("sealed_personnummer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("HouseholdId");
+
+                b.ToTable("person");
+            });
+
         modelBuilder.Entity("Fff.Platform.Shared.JobLease", b =>
             {
                 b.Property<string>("Name")
@@ -158,6 +318,29 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Name");
 
                 b.ToTable("job_lease");
+            });
+
+        modelBuilder.Entity("Fff.Platform.Membership.Core.Payment", b =>
+            {
+                b.HasOne("Fff.Platform.Membership.Core.Household", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Fff.Platform.Membership.Core.Person", b =>
+            {
+                b.HasOne("Fff.Platform.Membership.Core.Household", null)
+                    .WithMany("People")
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Fff.Platform.Membership.Core.Household", b =>
+            {
+                b.Navigation("People");
             });
 #pragma warning restore 612, 618
     }

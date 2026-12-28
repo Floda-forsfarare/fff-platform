@@ -13,16 +13,20 @@ version. Written on 2026-12-25 from its code, comments, tests and migrations. It
 - **Keep:** Age is the season minus the birth year, never the exact birthday.
 - **Keep:** All dates that decide something are in Europe/Stockholm. Servers run in UTC, so the first
   hour of a Swedish month otherwise lands in the wrong one.
-- **Keep:** Every price is calculated on the server from the club's configuration, and a missing price
-  stops the start instead of reading as 0 kr. A price is stored at signup and never recalculated.
+- **Keep:** Every price is calculated on the server from `PriceList` in the code, where a missing price
+  does not compile. A price is stored at signup and never recalculated.
 - **Keep:** At most 8 people per household. Under 18 needs a guardian's name and contact details.
   From 18, an email address of one's own.
 - **Check** all amounts and limits with the board. In the code: adult 450, junior 300 (at most 19),
   pensioner 300 (at least 65), family 600. Gym for the season: 800, junior half price, free under 12.
+- **Change:** Signup is closed until `Membership:SignupOpen` is set. Open it only when login
+  and the export to IdrottsArenan exist.
 
 ## Personal data
 
 - **Change:** Personnummer are deleted once the member is registered in IdrottsArenan.
+- **Change:** A signup is deleted after a whole calendar year without membership, as the site's privacy
+  policy promises. The board clears its own spreadsheet.
 - **Keep:** Until then they are sealed with AES-256-GCM, with the person's id as authenticated
   context, so a value copied to another row does not open. A version prefix allows a new key.
 - **Keep:** Twelve digits only, since ten do not give the century. Checksum and date are verified, and
@@ -37,18 +41,16 @@ version. Written on 2026-12-25 from its code, comments, tests and migrations. It
 - **Keep:** The provider's webhook decides that something is paid, never the browser's return page.
 - **Keep:** The checkout id is a unique key in the database. That is what makes a repeated webhook
   harmless, not a check before the write.
-- **Keep:** Once a payment is recorded, nothing after it may fail the request. A key or receipt that
-  fails is reported to a person. The exception is a 503 when another delivery is already doing that
-  work, so that the provider asks again.
-- **Keep:** Only one delivery at a time does the follow-up, using a hold in the database that expires.
+- **Change:** The payment, the receipt in the mail queue and everything else it leads to are saved in
+  one transaction with the household locked. That replaces the old hold and its 503. What then fails
+  outside is retried by the hourly job, and never fails the webhook.
 - **Keep:** Create the checkout first and the database rows after, so a provider failure leaves nothing
   behind. Delete unpaid signups after four days: webhooks can be up to three days late.
 - **Keep:** Verify the signature against the raw body, and ignore test events in live mode and the
   reverse. A paid amount that differs from the signup alerts a person.
 - **Keep:** Pin the provider's API version. The webhook endpoint must use the same one.
 - **Change:** Use Stripe's official .NET library instead of our own calls.
-- **Check:** Whether payment by hand (Swish or bankgiro, checked by the board) is still needed. The old
-  API supports both, chosen by a setting.
+- **Change:** Payment is by card only. The old API could also take Swish and bankgiro by hand.
 
 ## Clubhouse keys (Parakey)
 

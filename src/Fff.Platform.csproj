@@ -8,10 +8,14 @@
     <PackageReference Include="Microsoft.Extensions.Telemetry.Abstractions" Version="11.1.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
     <PackageReference Include="Npgsql.OpenTelemetry" Version="11.0.0" />
+    <PackageReference Include="Stripe.net" Version="53.3.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Mail/Core/logo.png" LogicalName="logo.png" />
   </ItemGroup>
 </Project>

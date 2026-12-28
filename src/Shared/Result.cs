@@ -9,6 +9,7 @@ public enum FailureKind
     Refused,
     NotFound,
     Conflict,
+    TooMany,
     Unavailable,
 }
 

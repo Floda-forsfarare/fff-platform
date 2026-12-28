@@ -42,6 +42,7 @@ public static class Errors
             FailureKind.Refused => StatusCodes.Status403Forbidden,
             FailureKind.NotFound => StatusCodes.Status404NotFound,
             FailureKind.Conflict => StatusCodes.Status409Conflict,
+            FailureKind.TooMany => StatusCodes.Status429TooManyRequests,
             FailureKind.Unavailable => StatusCodes.Status502BadGateway,
             _ => throw new ArgumentOutOfRangeException(nameof(failure)),
         });
