@@ -8,6 +8,7 @@ using Fff.Platform.Mail.Infrastructure;
 using Fff.Platform.Shared;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -66,13 +67,19 @@ public sealed class OutboxTests(PlatformFixture platform)
     public async Task A_pass_cut_short_costs_only_the_mail_in_flight_an_attempt(bool duringTheCall)
     {
         using var deadline = new CancellationTokenSource();
-        await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services => services.AddSingleton<IMailer>(new CutShortMailer(deadline, duringTheCall))));
+        await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services =>
+        {
+            if (duringTheCall)
+                services.AddSingleton<IMailer>(new CutShortMailer(deadline));
+            else
+                services.ConfigureDbContext<PlatformDbContext>(options => options.AddInterceptors(new CutShortSave(deadline)));
+        }));
         await QueueAsync(app, 3);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PassAsync(app, deadline.Token));
 
         var mails = await app.InDbAsync(db => db.Set<OutboxMail>().ToListAsync(Cancel));
         Assert.Equal(duringTheCall ? 0 : 1, mails.Count(mail => mail.Status == MailStatus.Sent));
-        Assert.Equal(duringTheCall ? [0, 0, 1] : [0, 0], mails.Where(mail => mail.Status == MailStatus.Pending).Select(mail => mail.Attempts).Order());
+        Assert.Equal(duringTheCall ? new[] { 0, 0, 1 } : new[] { 0, 0 }, mails.Where(mail => mail.Status == MailStatus.Pending).Select(mail => mail.Attempts).Order());
     }
 
     private static async Task PassAsync(TestApp app, CancellationToken cancellationToken)
@@ -81,15 +88,25 @@ public sealed class OutboxTests(PlatformFixture platform)
         await scope.ServiceProvider.GetRequiredService<SendDueMail>().RunAsync(cancellationToken);
     }
 
-    /// <summary>The time is up while the provider has the mail, or as soon as it has taken it.</summary>
-    private sealed class CutShortMailer(CancellationTokenSource deadline, bool duringTheCall) : IMailer
+    /// <summary>The time is up while the provider has the mail.</summary>
+    private sealed class CutShortMailer(CancellationTokenSource deadline) : IMailer
     {
         public async Task<SendOutcome> SendAsync(string to, RenderedMail mail, string idempotencyKey, CancellationToken cancellationToken)
         {
             await deadline.CancelAsync();
-            if (duringTheCall)
-                cancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
             return new Sent();
+        }
+    }
+
+    /// <summary>The time is up while the outcome of a mail is saved.</summary>
+    private sealed class CutShortSave(CancellationTokenSource deadline) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<OutboxMail>().Any(mail => mail.State == EntityState.Modified))
+                await deadline.CancelAsync();
+            return result;
         }
     }
 
