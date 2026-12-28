@@ -35,9 +35,9 @@ public sealed class HourlyJobsTests(PlatformFixture platform)
         var first = app.RunHourlyJobsAsync();
         await job.Started.WaitAsync(Cancel);
         await app.RunHourlyJobsAsync();
-        Assert.Equal(1, job.Runs);
         job.LetFinish();
         await first;
+        Assert.Equal(1, job.Runs);
         await app.RunHourlyJobsAsync();
         Assert.Equal(2, job.Runs);
     }
@@ -63,7 +63,22 @@ public sealed class HourlyJobsTests(PlatformFixture platform)
         public Task RunAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("broken");
     }
 
-    /// <summary>Waits, when asked to, until the test lets it finish: no test here depends on time.</summary>
+    [Fact]
+    public async Task Of_many_that_take_a_lease_at_once_one_gets_it()
+    {
+        await using var app = await platform.AppAsync();
+        for (var round = 0; round < 40; round++)
+        {
+            var name = $"job{round}";
+            var taken = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => app.InDbAsync(db => JobLease.TakeAsync(db, name, app.Clock.Now)), Cancel)));
+            Assert.Single(taken, until => until is not null);
+        }
+    }
+
+    /// <summary>
+    /// Its first run waits, when asked to, until the test lets it finish: no test here depends on time.
+    /// Only the first, so that a second one that should not be there fails the test and does not hang it.
+    /// </summary>
     private sealed class CountingJob(bool waits = false) : IHourlyJob
     {
         private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -80,9 +95,9 @@ public sealed class HourlyJobsTests(PlatformFixture platform)
 
         public async Task RunAsync(CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref _runs);
+            var isFirst = Interlocked.Increment(ref _runs) == 1;
             _started.TrySetResult();
-            if (waits)
+            if (waits && isFirst)
                 await _mayFinish.Task.WaitAsync(cancellationToken);
             _finished.TrySetResult();
         }

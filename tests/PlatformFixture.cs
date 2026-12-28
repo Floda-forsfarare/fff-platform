@@ -92,17 +92,18 @@ public sealed class TestApp(string database, Action<IWebHostBuilder>? configure 
     }
 
     /// <summary>
-    /// What is wrong with a module's settings. Without starting the application: a failed start cleans
+    /// What the validation at startup finds wrong with a module's settings. Without starting the application: a failed start cleans
     /// up after itself, which can hide the reason on a slow machine.
     /// </summary>
-    public static string SettingsError<TOptions>(Action<WebApplicationBuilder> addModule, params (string Key, string Value)[] settings) where TOptions : class
+    public static async Task<string> SettingsErrorAsync(Action<WebApplicationBuilder> addModule, params (string Key, string Value)[] settings)
     {
         var builder = WebApplication.CreateBuilder();
         foreach (var (key, value) in settings)
             builder.Configuration[key] = value;
         addModule(builder);
-        using var services = builder.Services.BuildServiceProvider();
-        return Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IOptions<TOptions>>().Value).Message;
+        await using var services = builder.Services.BuildServiceProvider();
+        var validator = services.GetRequiredService<IAsyncStartupValidator>();
+        return (await Assert.ThrowsAnyAsync<Exception>(() => validator.ValidateAsync(TestContext.Current.CancellationToken))).ToString();
     }
 
     public T Service<T>() where T : notnull => Services.GetRequiredService<T>();
