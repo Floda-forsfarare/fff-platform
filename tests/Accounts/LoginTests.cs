@@ -106,24 +106,32 @@ public sealed partial class LoginTests(PlatformFixture platform)
     }
 
     [Fact]
-    public async Task A_slow_mail_provider_does_not_slow_the_answer()
+    public async Task A_slow_mail_provider_does_not_slow_the_answer_and_a_shutdown_waits_for_the_mail()
     {
+        var mailer = new SlowMailer();
         await using var app = await platform.AppAsync(host => host.UseSetting("Accounts:BoardEmails", Board)
             .UseSetting("Accounts:LoginAnswerTime", "00:00:01")
-            .ConfigureTestServices(services => services.AddSingleton<IMailer, SlowMailer>()));
+            .ConfigureTestServices(services => services.AddSingleton<IMailer>(mailer)));
         using var browser = Browser(app);
         // The first request of an application is slow by itself.
         await AskForCodeAsync(browser, "stranger@example.com");
         var started = System.Diagnostics.Stopwatch.StartNew();
         await AskForCodeAsync(browser, Board);
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(3));
+
+        Assert.False(mailer.IsDone);
+        await app.DisposeAsync();
+        Assert.True(mailer.IsDone);
     }
 
     private sealed class SlowMailer : IMailer
     {
+        public bool IsDone { get; private set; }
+
         public async Task<SendOutcome> SendAsync(string to, RenderedMail mail, string idempotencyKey, CancellationToken cancellationToken)
         {
             await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            IsDone = true;
             return new Sent();
         }
     }

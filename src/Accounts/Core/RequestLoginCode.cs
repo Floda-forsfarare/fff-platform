@@ -10,7 +10,7 @@ namespace Fff.Platform.Accounts.Core;
 /// long, so it does not tell who is a member: it never waits for the mail provider, unless the answer
 /// time is zero and there is nothing to hide it in.
 /// </summary>
-public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, LoginCodes codes, IMailbox mailbox, IOptions<AccountOptions> options, TimeProvider time, AccountsTelemetry telemetry)
+public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, LoginCodes codes, IMailbox mailbox, UnfinishedMail unfinished, IOptions<AccountOptions> options, TimeProvider time, AccountsTelemetry telemetry)
 {
     public async Task<Failure?> RunAsync(string? address, CancellationToken cancellationToken)
     {
@@ -44,6 +44,8 @@ public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, L
         var sending = mailbox.SendDueAsync();
         if (waitForMail)
             await sending;
+        else
+            unfinished.Add(sending);
     }
 
     private async Task<bool> HasHadTheDaysMailsAsync(string address, CancellationToken cancellationToken)

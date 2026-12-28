@@ -132,7 +132,9 @@ Domain-driven, with a functional style inside. Guidelines, not law: prefer what 
 - Keep startup fast: ReadyToRun and no network calls. No Native AOT while EF Core's support is
   experimental, but stay ready for it: source-generated JSON, and avoid reflection.
 - Nothing runs after the response is sent, and nothing polls. Mail that cannot wait is sent from the
-  outbox before answering; the scheduled job sends the rest.
+  outbox before answering; the scheduled job sends the rest. One exception: the answer to a request
+  for a login code does not wait for the mail, since its time would tell who is a member. A shutdown
+  waits for that mail instead, ten seconds at most.
 - The scheduled job is an endpoint, never a timer, and is safe to run twice.
 - Take the visitor's address only from the Worker's header, and refuse requests that bypass it.
 - Only Infrastructure and the Worker know the host, so the application can move.
