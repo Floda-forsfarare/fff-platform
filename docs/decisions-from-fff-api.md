@@ -73,8 +73,9 @@ version. Written on 2026-12-25 from its code, comments, tests and migrations. It
 - **Keep:** An allowlist decides who can get a key while testing. Without one, made-up signups create
   real keys to a real door. `ClubhouseKeys:AllowedEmails` is empty by default, which is nobody. Keys
   held back by it are created once it allows them. Before setting "everyone" where signups have been
-  paid, clear the unfinished rows of addresses whose key the board made by hand: it has no alias tag,
-  so they would get a second one.
+  paid, park the unfinished rows of addresses whose key the board made by hand: set `next_attempt_at` to
+  9999-01-01. Do not delete them, since a later signup with the address would order the key again. A key
+  made by hand has no alias tag, so the member would get a second one.
 - **Keep:** One time limit for the whole key step. A call that was given up on may still have created
   the key, so the next attempt looks first, and the alert says "may not have been created".
 - **Keep:** Before revoking a shared key, check that nobody else who holds it should keep access.

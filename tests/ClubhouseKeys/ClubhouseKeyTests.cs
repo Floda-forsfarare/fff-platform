@@ -202,11 +202,8 @@ public sealed class ClubhouseKeyTests(PlatformFixture platform)
     }
 
     [Fact]
-    public async Task A_blank_access_stops_the_start()
-    {
-        await using var app = await platform.AppAsync(host => host.UseSetting("ExternalServices:Fake", "false").UseSetting("Parakey:Accesses:2027", " "));
-        Assert.Contains("Parakey:Accesses", Assert.ThrowsAny<Exception>(() => app.CreateClient()).ToString());
-    }
+    public void A_blank_access_stops_the_start() =>
+        Assert.Contains("Parakey:Accesses", TestApp.SettingsError<ParakeyOptions>(builder => builder.AddClubhouseKeys(), ("Parakey:Token", "token"), ("Parakey:DomainId", "domain"), ("Parakey:Accesses:2027", " ")));
 
     private async Task<ClubhouseKey> NilsKeyAsync(int season)
     {
