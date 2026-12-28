@@ -254,7 +254,25 @@ public sealed class SignupTests(PlatformFixture platform)
         Assert.Single(await HouseholdsAsync(app));
         app.Clock.Now = new(2028, 12, 31, 23, 0, 0, TimeSpan.Zero);
         await app.RunHourlyJobsAsync();
+        Assert.Empty(Assert.Single(await HouseholdsAsync(app)).People);
+    }
+
+    [Fact]
+    public async Task What_was_paid_is_kept_for_seven_years_after_the_people_are_gone()
+    {
+        await using var app = await platform.AppAsync();
+        var household = await SignedUpAsync(app, Family());
+        await WebhookAsync(app, "cs_1", household.Id, 1800);
+        Task<int> PaymentsAsync() => app.InDbAsync(db => db.Set<Payment>().CountAsync(Cancel));
+
+        app.Clock.Now = new(2034, 12, 31, 22, 0, 0, TimeSpan.Zero);
+        await app.RunHourlyJobsAsync();
+        var kept = Assert.Single(await HouseholdsAsync(app));
+        Assert.Equal((1800, 0, 1), (kept.Total.Kr, kept.People.Count, await PaymentsAsync()));
+        app.Clock.Now = new(2034, 12, 31, 23, 0, 0, TimeSpan.Zero);
+        await app.RunHourlyJobsAsync();
         Assert.Empty(await HouseholdsAsync(app));
+        Assert.Equal(0, await PaymentsAsync());
     }
 
     [Fact]

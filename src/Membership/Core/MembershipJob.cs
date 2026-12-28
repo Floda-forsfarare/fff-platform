@@ -14,16 +14,20 @@ public sealed class MembershipJob(PlatformDbContext db, ISignupSheet sheet, Time
     {
         var now = time.GetUtcNow();
         var abandoned = now - Household.KeepUnpaid;
-        // The privacy policy: gone once someone has not been a member for a whole calendar year.
+        // The privacy policy: the people go once they have not been members for a whole calendar year,
+        // what was paid stays for seven years, as the bookkeeping law requires.
         var lastKeptSeason = SwedishTime.Date(now).Year - 1;
+        var lastKeptPaymentSeason = SwedishTime.Date(now).Year - 7;
         await db.Set<Household>()
-            .Where(h => (h.PaidAt == null && h.CreatedAt < abandoned) || h.Season < lastKeptSeason)
+            .Where(h => (h.PaidAt == null && h.CreatedAt < abandoned) || h.Season < lastKeptPaymentSeason)
+            .ExecuteDeleteAsync(cancellationToken);
+        await db.Set<Household>().Where(h => h.Season < lastKeptSeason).SelectMany(h => h.People)
             .ExecuteDeleteAsync(cancellationToken);
 
         // One paid in the last minute may still be in its own append.
         var settled = now.AddMinutes(-1);
         var missing = await db.Set<Household>().Include(h => h.People)
-            .Where(h => h.PaidAt <= settled && h.InSheetAt == null)
+            .Where(h => h.PaidAt <= settled && h.InSheetAt == null && h.People.Any())
             .OrderBy(h => h.PaidAt).Take(Batch).ToListAsync(cancellationToken);
         foreach (var household in missing)
         {
