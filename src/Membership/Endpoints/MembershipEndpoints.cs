@@ -12,7 +12,7 @@ public sealed record PlanResponse(string Code, string Name, int PriceKr, bool Ho
 public sealed record GymPricesResponse(int Adult, int Junior, int Pensioner);
 
 /// <summary>A form half filled in: a birth year of 0 is one not known yet.</summary>
-public sealed record QuoteRequest(string? PlanCode, IReadOnlyList<QuotePersonRequest>? People);
+public sealed record QuoteRequest(string? PlanCode, IReadOnlyList<QuotePersonRequest?>? People);
 
 public sealed record QuotePersonRequest(string? FirstName, string? LastName, int? BirthYear, bool Gym, bool Tavlingslicens);
 
@@ -32,7 +32,7 @@ public static class MembershipEndpoints
     {
         api.MapGet($"/g/{Slug}/offer", (Shop shop) => OfferOf(shop)).Produces<OfferResponse>();
 
-        api.MapPost($"/g/{Slug}/quote", (QuoteRequest request, Shop shop) => shop.Quote(request.PlanCode, [.. (request.People ?? []).Select(PersonOf)]) switch
+        api.MapPost($"/g/{Slug}/quote", (QuoteRequest request, Shop shop) => shop.Quote(request.PlanCode, request.People?.Select(PersonOf).ToList() ?? []) switch
         {
             Failure failure => failure.ToHttp(),
             IReadOnlyList<FeeLine> lines => Results.Ok(new QuoteResponse([.. lines.Select(line => new FeeLineResponse(line.Label, line.Amount.Kr))], lines.Total().Kr)),
@@ -79,8 +79,8 @@ public static class MembershipEndpoints
             StadgarUrl: null, PrivacyUrl: "https://www.flodaforsfarare.se/integritet/");
     }
 
-    private static PricedPerson PersonOf(QuotePersonRequest person) =>
-        new(Cut(person.FirstName), Cut(person.LastName), person.BirthYear is > 0 ? person.BirthYear : null, person.Gym, person.Tavlingslicens);
+    private static PricedPerson? PersonOf(QuotePersonRequest? person) =>
+        person is null ? null : new(Cut(person.FirstName), Cut(person.LastName), person.BirthYear is > 0 ? person.BirthYear : null, person.Gym, person.Tavlingslicens);
 
     private static string Cut(string? text) => text is null ? "" : text.Length > MaxText ? text[..MaxText] : text;
 }

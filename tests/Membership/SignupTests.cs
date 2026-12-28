@@ -142,6 +142,20 @@ public sealed class SignupTests(PlatformFixture platform)
     }
 
     [Fact]
+    public async Task An_empty_item_in_a_list_is_refused()
+    {
+        await using var app = await platform.AppAsync();
+        var quote = new JsonObject { ["planCode"] = "senior", ["people"] = new JsonArray((JsonNode?)null) };
+        Assert.Equal(HttpStatusCode.BadRequest, (await app.CreateClient().PostAsJsonAsync("/api/g/floda-forsfarare/quote", quote, Cancel)).StatusCode);
+
+        var person = Person();
+        person["paddlingGroups"] = new JsonArray((JsonNode?)null);
+        var response = await SendAsync(app, Signup("senior", person));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(["Nils Svensson: okänd paddlingsgrupp."], (await response.Content.ReadFromJsonAsync<ErrorResponse>(Cancel))!.Errors);
+    }
+
+    [Fact]
     public async Task While_signup_is_closed_nothing_is_sold()
     {
         await using var app = await platform.AppAsync(host => host.UseSetting("Membership:SignupOpen", "false"));

@@ -15,7 +15,7 @@ public static class PaddlingGroup
         ["multisport"] = "Multisport",
     };
 
-    public static bool Exists(string code) => Names.ContainsKey(code);
+    public static bool Exists(string? code) => code is not null && Names.ContainsKey(code);
 
     /// <summary>A code that is no longer offered stays as it is.</summary>
     public static string NameOf(string code) => Names.GetValueOrDefault(code, code);

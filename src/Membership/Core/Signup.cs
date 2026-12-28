@@ -10,7 +10,7 @@ public sealed record SignupForm(string? Slug, string? PlanCode, IReadOnlyList<Pe
 
 public sealed record PersonForm(
     string? FirstName, string? LastName, string? Personnummer, string? Email, string? Phone, bool Gym, bool Tavlingslicens,
-    bool WantsPaddling, IReadOnlyList<string>? PaddlingGroups, string? GuardianName, string? GuardianContact)
+    bool WantsPaddling, IReadOnlyList<string?>? PaddlingGroups, string? GuardianName, string? GuardianContact)
 {
     public override string ToString() => nameof(PersonForm);
 }
@@ -101,7 +101,7 @@ public sealed record Signup(Plan Plan, IReadOnlyList<NewMember> People)
 
         return (personnummer is null ? null : new(
             firstName, lastName, personnummer, email, phone, person.Gym, person.Tavlingslicens,
-            person.WantsPaddling ? [.. groups.Distinct()] : [],
+            person.WantsPaddling ? [.. groups.OfType<string>().Distinct()] : [],
             guardianName.Length > 0 ? guardianName : null, guardianContact.Length > 0 ? guardianContact : null), errors);
     }
 

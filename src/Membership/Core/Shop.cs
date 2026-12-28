@@ -13,12 +13,12 @@ public sealed class Shop(PriceList prices, IOptions<MembershipOptions> options, 
     /// <summary>Null while signup is open.</summary>
     public Failure? Closed => IsOpen ? null : new(FailureKind.Conflict, "signup_closed", $"Anmälan till säsong {Season} är stängd.");
 
-    public Result<IReadOnlyList<FeeLine>> Quote(string? planCode, IReadOnlyList<PricedPerson> people)
+    public Result<IReadOnlyList<FeeLine>> Quote(string? planCode, IReadOnlyList<PricedPerson?> people)
     {
         if (Closed is { } closed)
             return closed;
-        if (prices.Plan(planCode) is not { } plan || people.Count > Signup.MaxPeople)
+        if (prices.Plan(planCode) is not { } plan || people.Count > Signup.MaxPeople || people.Contains(null))
             return new Failure(FailureKind.Invalid, "invalid_quote", "Ogiltig förfrågan.");
-        return new(prices.Lines(plan, people, Season));
+        return new(prices.Lines(plan, [.. people.OfType<PricedPerson>()], Season));
     }
 }
