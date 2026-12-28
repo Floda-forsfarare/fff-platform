@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -292,6 +293,20 @@ public sealed partial class LoginTests(PlatformFixture platform)
         using var browser = Browser(app);
         browser.DefaultRequestHeaders.Add("Cookie", $"__Host-session={app.Service<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme).TicketDataFormat.Protect(ticket)}");
         Assert.Equal(HttpStatusCode.Unauthorized, await MeStatusAsync(browser));
+    }
+
+    [Fact]
+    public async Task A_save_that_began_before_a_sign_in_does_not_undo_its_time()
+    {
+        await using var app = await AppAsync();
+        using var first = await SignedInAsync(app, Board);
+        await using var scope = app.Services.CreateAsyncScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+        var loaded = (await accounts.FindByEmailAsync(Board))!;
+        app.Clock.Now += TimeSpan.FromDays(1);
+        using var second = await SignedInAsync(app, Board);
+        Assert.False((await accounts.UpdateSecurityStampAsync(loaded)).Succeeded);
+        Assert.Equal(app.Clock.Now, (await app.InDbAsync(db => db.Set<Account>().SingleAsync(Cancel))).LastSignInAt);
     }
 
     [Fact]

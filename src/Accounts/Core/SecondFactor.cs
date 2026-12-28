@@ -75,8 +75,11 @@ public sealed class SecondFactor(PlatformDbContext db, UserManager<Account> acco
         return new RecoveryCodes([.. codes!]);
     }
 
-    /// <summary>A code from the app, or one of the recovery codes, which works once.</summary>
-    public async Task<Failure?> EnterAsync(Account account, SecondFactorState state, ShownProof proof, string? code, CancellationToken cancellationToken)
+    /// <summary>
+    /// A code from the app, or one of the recovery codes, which works once. The last one gives new ones,
+    /// or whoever has lost the app would have no way back. Empty when there are none to show.
+    /// </summary>
+    public async Task<Result<RecoveryCodes>> EnterAsync(Account account, SecondFactorState state, string? code, CancellationToken cancellationToken)
     {
         if (state is not SecondFactorState.EnterCode)
             return NotNow;
@@ -85,19 +88,23 @@ public sealed class SecondFactor(PlatformDbContext db, UserManager<Account> acco
             telemetry.Login("second_factor_locked");
             return TooMany;
         }
-        var isAppCode = await IsRightAsync(account, code, cancellationToken);
-        // The last recovery code is spent only where the lost app can be replaced, or there would be no way back.
-        if (!isAppCode && !proof.IsFresh && await accounts.CountRecoveryCodesAsync(account) == 1)
-            return ShownProof.SignInAgain;
-        if (!isAppCode && (string.IsNullOrWhiteSpace(code)
-            || !(await accounts.RedeemTwoFactorRecoveryCodeAsync(account, code.Trim().ToUpperInvariant())).Succeeded))
+        // Together, so that the last code is never spent without the new ones.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        IEnumerable<string>? newCodes = [];
+        if (!await IsRightAsync(account, code, cancellationToken))
         {
-            telemetry.Login("wrong_second_factor");
-            return WrongCode;
+            if (string.IsNullOrWhiteSpace(code) || !(await accounts.RedeemTwoFactorRecoveryCodeAsync(account, code.Trim().ToUpperInvariant())).Succeeded)
+            {
+                telemetry.Login("wrong_second_factor");
+                return WrongCode;
+            }
+            if (await accounts.CountRecoveryCodesAsync(account) == 0)
+                newCodes = await accounts.GenerateNewTwoFactorRecoveryCodesAsync(account, RecoveryCodeCount);
         }
         await limits.ClearSecondFactorAsync(account, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         telemetry.Login("second_factor_done");
-        return null;
+        return new RecoveryCodes([.. newCodes!]);
     }
 
     private static bool IsEnough(ShownProof proof, SecondFactorState state) => state is SecondFactorState.SetUp ? proof.IsFreshCode : proof.IsFresh;

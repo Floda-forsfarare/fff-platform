@@ -80,7 +80,7 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(browser, "12")).StatusCode);
         Assert.Equal(("member", "enter_code"), await StateAsync(browser));
 
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
         Assert.Equal(("board", "done"), await StateAsync(browser));
     }
 
@@ -91,7 +91,7 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         using var first = await SignedInAsync(app, Board);
         var (_, codes) = await SetUpAsync(first);
         using var second = await SignedInAsync(app, Board);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(second, codes[0].ToLowerInvariant())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await EnterAsync(second, codes[0].ToLowerInvariant())).StatusCode);
         Assert.Equal(("board", "done"), await StateAsync(second));
         using var third = await SignedInAsync(app, Board);
         Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(third, codes[0])).StatusCode);
@@ -108,7 +108,7 @@ public sealed class SecondFactorTests(PlatformFixture platform)
             Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(browser, "12")).StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
         app.Clock.Now += TimeSpan.FromHours(1);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
     }
 
     [Fact]
@@ -150,11 +150,11 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = "12" }, Cancel)).StatusCode);
 
         using var browser = await SignedInAsync(app, Board);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(old, 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await EnterAsync(browser, AppCode(old, 1))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await browser.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = AppCode(key) }, Cancel)).StatusCode);
         using var next = await SignedInAsync(app, Board);
         Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(next, AppCode(old, 1))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(next, AppCode(key, 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await EnterAsync(next, AppCode(key, 1))).StatusCode);
     }
 
     [Fact]
@@ -191,31 +191,35 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         var (key, _) = await SetUpAsync(first);
         var code = AppCode(key, 1);
         using var second = await SignedInAsync(app, Board);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(second, code)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await EnterAsync(second, code)).StatusCode);
         using var third = await SignedInAsync(app, Board);
         Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(third, code)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(third, $"0{code}")).StatusCode);
     }
 
     [Fact]
-    public async Task The_last_recovery_code_is_spent_only_where_the_app_can_be_replaced()
+    public async Task The_last_recovery_code_gives_new_ones()
     {
         await using var app = await AppAsync();
         using var first = await SignedInAsync(app, Board);
         var (_, codes) = await SetUpAsync(first);
         foreach (var code in codes[1..])
         {
-            using var browser = await SignedInAsync(app, Board);
-            Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, code)).StatusCode);
+            Assert.Empty(await UseAsync(code));
             app.Clock.Now += TimeSpan.FromHours(1);
         }
+        var next = await UseAsync(codes[0]);
+        Assert.Equal(8, next.Except(codes).Count());
+        Assert.Empty(await UseAsync(next[0]));
 
-        using var old = await SignedInAsync(app, Board);
-        app.Clock.Now += TimeSpan.FromMinutes(11);
-        Assert.Equal(HttpStatusCode.Forbidden, (await EnterAsync(old, codes[0])).StatusCode);
-        using var fresh = await SignedInAsync(app, Board);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(fresh, codes[0])).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await StartAsync(fresh)).StatusCode);
+        async Task<string[]> UseAsync(string code)
+        {
+            using var browser = await SignedInAsync(app, Board);
+            var response = await EnterAsync(browser, code);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(("board", "done"), await StateAsync(browser));
+            return [.. (await response.Content.ReadFromJsonAsync<JsonElement>(Cancel)).GetProperty("recoveryCodes").EnumerateArray().Select(item => item.GetString()!)];
+        }
     }
 
     [Theory]
@@ -264,7 +268,7 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         Assert.Equal(("board", "done"), await StateAsync(owner));
         using var browser = await SignedInAsync(app, Board);
         Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(old, 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await EnterAsync(browser, AppCode(old, 1))).StatusCode);
     }
 
     [Fact]

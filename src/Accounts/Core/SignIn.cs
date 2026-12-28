@@ -65,7 +65,10 @@ public sealed class SignIn(PlatformDbContext db, UserManager<Account> accounts, 
         else
         {
             // One statement, so that two sign-ins at once, as from a double click, both work.
-            await db.Set<Account>().Where(a => a.Id == account.Id).ExecuteUpdateAsync(set => set.SetProperty(a => a.LastSignInAt, now), cancellationToken);
+            await db.Set<Account>().Where(a => a.Id == account.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(a => a.LastSignInAt, now)
+                // Or a save that has read the old time would write it back.
+                .SetProperty(a => a.ConcurrencyStamp, Guid.NewGuid().ToString()), cancellationToken);
         }
         telemetry.Login("signed_in");
         return account;

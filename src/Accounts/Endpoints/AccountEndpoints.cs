@@ -35,6 +35,7 @@ public sealed record AuthenticatorResponse(string Key, string Uri)
     public override string ToString() => nameof(AuthenticatorResponse);
 }
 
+/// <param name="RecoveryCodes">To show once. After "/second-factor" only when the last one was used, otherwise empty.</param>
 public sealed record RecoveryCodesResponse(IReadOnlyList<string> RecoveryCodes)
 {
     public override string ToString() => nameof(RecoveryCodesResponse);
@@ -136,16 +137,17 @@ public static class AccountEndpoints
             .Produces<RecoveryCodesResponse>().Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResponse>(StatusCodes.Status403Forbidden).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
 
-        me.MapPost("/second-factor", async (SecondFactorRequest request, SecondFactor secondFactor, HttpContext context, TimeProvider time, CancellationToken cancellationToken) =>
+        me.MapPost("/second-factor", async (SecondFactorRequest request, SecondFactor secondFactor, HttpContext context, CancellationToken cancellationToken) =>
         {
             var signedIn = context.SignedIn();
-            if (await secondFactor.EnterAsync(signedIn.Account, signedIn.SecondFactor, signedIn.Proof(time.GetUtcNow()), request.Code, cancellationToken) is { } failure)
-                return failure.ToHttp();
+            var result = await secondFactor.EnterAsync(signedIn.Account, signedIn.SecondFactor, request.Code, cancellationToken);
+            if (result is not RecoveryCodes codes)
+                return result is Failure failure ? failure.ToHttp() : throw new InvalidOperationException("Unknown result");
             await Session.RestartAsync(context, signedIn, secondFactorDone: true);
-            return Results.NoContent();
+            return Results.Ok(new RecoveryCodesResponse(codes.Codes));
         })
             .RequireRateLimiting(PublicForms.RateLimit)
-            .Produces(StatusCodes.Status204NoContent).Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<RecoveryCodesResponse>().Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResponse>(StatusCodes.Status403Forbidden).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
     }
 
