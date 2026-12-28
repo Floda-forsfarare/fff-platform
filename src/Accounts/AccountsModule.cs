@@ -32,10 +32,10 @@ public sealed class AccountSecrets
     [Required] public string KeyCertificate { get; init; } = "";
 
     /// <summary>
-    /// The one before, kept when it is replaced. The keys also encrypt the board's second factors, which
-    /// would otherwise be lost.
+    /// The ones before, separated by commas. The keys also encrypt the board's second factors, which are
+    /// lost without the certificate they were made under: keep every one for as long as the accounts.
     /// </summary>
-    public string PreviousKeyCertificate { get; init; } = "";
+    public string PreviousKeyCertificates { get; init; } = "";
 }
 
 public static class AccountsModule
@@ -77,14 +77,13 @@ public static class AccountsModule
         builder.Services.Remove(builder.Services.Single(service => service.ImplementationType?.Name == "DataProtectionHostedService"));
         if (!builder.UsesFakes())
             builder.AddValidatedOptions<AccountSecrets>("Accounts");
-        if (Certificate(nameof(AccountSecrets.KeyCertificate)) is { } current)
+        if (Certificates(nameof(AccountSecrets.KeyCertificate)) is [var current])
             keys.ProtectKeysWithCertificate(current);
-        if (Certificate(nameof(AccountSecrets.PreviousKeyCertificate)) is { } previous)
-            keys.UnprotectKeysWithAnyCertificate(previous);
+        keys.UnprotectKeysWithAnyCertificate(Certificates(nameof(AccountSecrets.PreviousKeyCertificates)));
 
-        X509Certificate2? Certificate(string setting) => builder.Configuration[$"Accounts:{setting}"] is { Length: > 0 } pfx
-            ? X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(pfx), password: null)
-            : null;
+        X509Certificate2[] Certificates(string setting) =>
+            [.. (builder.Configuration[$"Accounts:{setting}"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(pfx => X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(pfx), password: null))];
     }
 
     public static void MapAccounts(this WebApplication app) => AccountEndpoints.Map(app.MapGroup("/api"));

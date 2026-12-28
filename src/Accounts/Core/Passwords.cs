@@ -9,8 +9,8 @@ public sealed class CommonPasswords : IPasswordValidator<Account>
     // Words that long common passwords are built of, and the ones near this club.
     private static readonly string[] Words =
     [
-        "password", "passw0rd", "lösenord", "losenord", "hemligt", "sommar", "vinter", "qwerty", "qwertz", "asdfgh", "zxcvbn", "1q2w3e", "iloveyou",
-        "letmein", "welcome", "välkommen", "administrator", "admin", "dragon", "football", "fotboll", "sunshine", "princess", "abc", "floda", "forsfarare", "kanot", "kajak", "paddla",
+        "password", "passw0rd", "lösenord", "losenord", "hemligt", "sommar", "vinter", "qwerty", "qwertz", "asdfgh", "zxcvbn", "1q2w3e", "q1w2e3", "qaz", "wsx", "edc", "zaq", "cde", "iloveyou",
+        "letmein", "welcome", "välkommen", "administrator", "admin", "dragon", "football", "fotboll", "sunshine", "princess", "monkey", "superman", "michael", "stockholm", "abc", "floda", "forsfarare", "kanot", "kajak", "paddla",
     ];
 
     public Task<IdentityResult> ValidateAsync(UserManager<Account> manager, Account user, string? password) =>
@@ -31,15 +31,11 @@ public sealed class CommonPasswords : IPasswordValidator<Account>
 /// <summary>Sets a password, or changes one. Whoever forgot theirs signs in with a code and sets a new one.</summary>
 public sealed class SetPassword(UserManager<Account> accounts, AccountsTelemetry telemetry)
 {
-    public static readonly TimeSpan RecentSignIn = TimeSpan.FromMinutes(10);
-    public static readonly Failure SignInAgain = new(FailureKind.Refused, "sign_in_again", "Logga in på nytt för att ändra hur du loggar in.");
-
     /// <summary>Ends every session of the account: the caller starts the current one anew.</summary>
-    public async Task<Failure?> RunAsync(Account account, string? password, TimeSpan sinceSignIn)
+    public async Task<Failure?> RunAsync(Account account, string? password, ShownProof proof)
     {
-        // An open session on a borrowed computer must not be enough to take over the account.
-        if (sinceSignIn > RecentSignIn)
-            return SignInAgain;
+        if (!proof.IsFresh)
+            return ShownProof.SignInAgain;
 
         foreach (var validator in accounts.PasswordValidators)
         {

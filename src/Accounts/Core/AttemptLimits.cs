@@ -22,16 +22,21 @@ public sealed class AttemptLimits(PlatformDbContext db, TimeProvider time)
     public Task<bool> TakePasswordAsync(Account account, CancellationToken cancellationToken) =>
         TakeAsync($"password:{account.Id}", 10, TimeSpan.FromMinutes(15), cancellationToken);
 
-    /// <summary>Fewer than for a password, since six digits are easier to guess.</summary>
-    public Task<bool> TakeSecondFactorAsync(Account account, CancellationToken cancellationToken) =>
-        TakeAsync($"second-factor:{account.Id}", 5, TimeSpan.FromHours(1), cancellationToken);
+    /// <summary>Fewer than for a password, since six digits are easier to guess. The day's limit is for who keeps at it.</summary>
+    public async Task<bool> TakeSecondFactorAsync(Account account, CancellationToken cancellationToken) =>
+        await TakeAsync($"second-factor:{account.Id}", 5, TimeSpan.FromHours(1), cancellationToken)
+        && await TakeAsync($"second-factor-day:{account.Id}", 20, TimeSpan.FromDays(1), cancellationToken);
+
+    /// <summary>True the first time for a right code from the app. The app's code is right for a few minutes, and must work only once.</summary>
+    public Task<bool> UseUpAppCodeAsync(Account account, string digits, CancellationToken cancellationToken) =>
+        TakeAsync($"app-code:{account.Id}:{digits}", 1, TimeSpan.FromMinutes(5), cancellationToken);
 
     /// <summary>After a right password. The second factor's count is left: it guards against someone who has the first.</summary>
-    public Task ClearPasswordAsync(Account account, CancellationToken cancellationToken) => ClearAsync($"password:{account.Id}", cancellationToken);
+    public Task ClearPasswordAsync(Account account, CancellationToken cancellationToken) => ClearAsync([$"password:{account.Id}"], cancellationToken);
 
-    public Task ClearSecondFactorAsync(Account account, CancellationToken cancellationToken) => ClearAsync($"second-factor:{account.Id}", cancellationToken);
+    public Task ClearSecondFactorAsync(Account account, CancellationToken cancellationToken) => ClearAsync([$"second-factor:{account.Id}", $"second-factor-day:{account.Id}"], cancellationToken);
 
-    private Task ClearAsync(string key, CancellationToken cancellationToken) => db.Set<AttemptCount>().Where(count => count.Key == key).ExecuteDeleteAsync(cancellationToken);
+    private Task ClearAsync(string[] keys, CancellationToken cancellationToken) => db.Set<AttemptCount>().Where(count => keys.Contains(count.Key)).ExecuteDeleteAsync(cancellationToken);
 
     private async Task<bool> TakeAsync(string key, int max, TimeSpan window, CancellationToken cancellationToken)
     {

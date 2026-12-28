@@ -423,19 +423,20 @@ public sealed partial class LoginTests(PlatformFixture platform)
     [Fact]
     public async Task What_was_encrypted_can_be_read_after_a_restart_and_with_a_new_certificate()
     {
-        var (old, next) = (NewCertificate(), NewCertificate());
+        var (old, next, last) = (NewCertificate(), NewCertificate(), NewCertificate());
         await using var first = await platform.AppAsync(host => host.UseSetting("Accounts:KeyCertificate", old));
         var secret = first.Service<CodeProtector>().Protect("123456");
         var database = first.Service<IConfiguration>()["ConnectionStrings:Database"]!;
 
         Assert.Equal("123456", await ReadAsync(old, previous: ""));
         Assert.Equal("123456", await ReadAsync(next, previous: old));
+        Assert.Equal("123456", await ReadAsync(last, previous: $"{next}, {old}"));
         Assert.Null(await ReadAsync(next, previous: ""));
 
         async Task<string?> ReadAsync(string current, string previous)
         {
             await using var app = await platform.AppAsync(host => host.UseSetting("ConnectionStrings:Database", database)
-                .UseSetting("Accounts:KeyCertificate", current).UseSetting("Accounts:PreviousKeyCertificate", previous));
+                .UseSetting("Accounts:KeyCertificate", current).UseSetting("Accounts:PreviousKeyCertificates", previous));
             return app.Service<CodeProtector>().Unprotect(secret);
         }
     }

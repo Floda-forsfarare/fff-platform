@@ -8,8 +8,10 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Fff.Platform.Accounts.Endpoints;
 
-public sealed record SignedIn(Account Account, Access Access, SecondFactorState SecondFactor, DateTimeOffset At)
+public sealed record SignedIn(Account Account, Access Access, SecondFactorState SecondFactor, DateTimeOffset At, SignInMethod By)
 {
+    public ShownProof Proof(DateTimeOffset now) => new(By, now - At);
+
     /// <summary>What the account may do now: the board has only a member's rights before the second factor.</summary>
     public Role Role => SecondFactor is SecondFactorState.Done ? Access.Role : Role.Member;
 
@@ -24,6 +26,7 @@ public static class Session
 {
     private const string Stamp = "stamp";
     private const string SignedInAt = "signed_in_at";
+    private const string SignedInBy = "signed_in_by";
     private const string SecondFactorDone = "second_factor";
 
     public static void Configure(CookieAuthenticationOptions cookie)
@@ -41,13 +44,17 @@ public static class Session
         cookie.Events.OnRedirectToAccessDenied = context => new Failure(FailureKind.Refused, "not_allowed", "Du har inte behörighet till det här.").ToHttp().ExecuteAsync(context.HttpContext);
     }
 
-    /// <summary>Also starts the current one anew, when a change of the account has ended all of them.</summary>
-    public static Task StartAsync(HttpContext context, Account account, DateTimeOffset signedInAt, bool secondFactorDone = false) => context.SignInAsync(
+    /// <summary>Starts the current one anew, when a change of the account has ended all of them.</summary>
+    public static Task RestartAsync(HttpContext context, SignedIn signedIn, bool secondFactorDone) =>
+        StartAsync(context, signedIn.Account, signedIn.At, signedIn.By, secondFactorDone);
+
+    public static Task StartAsync(HttpContext context, Account account, DateTimeOffset signedInAt, SignInMethod by, bool secondFactorDone = false) => context.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
         PrincipalOf([
             new(ClaimTypes.NameIdentifier, account.Id.ToString()),
             new(Stamp, account.SecurityStamp!),
             new(SignedInAt, signedInAt.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
+            new(SignedInBy, by.ToString()),
             .. secondFactorDone ? [new Claim(SecondFactorDone, "true")] : Array.Empty<Claim>(),
         ]),
         new AuthenticationProperties { IsPersistent = true });
@@ -85,7 +92,7 @@ public static class Session
         var secondFactor = access.Role is not Role.Board ? SecondFactorState.NotNeeded
             : !account!.TwoFactorEnabled ? SecondFactorState.SetUp
             : principal.HasClaim(SecondFactorDone, "true") ? SecondFactorState.Done : SecondFactorState.EnterCode;
-        var signedIn = new SignedIn(account!, access, secondFactor, signedInAt);
+        var signedIn = new SignedIn(account!, access, secondFactor, signedInAt, Enum.Parse<SignInMethod>(principal.FindFirstValue(SignedInBy)!));
         context.HttpContext.Features.Set(signedIn);
         context.ReplacePrincipal(PrincipalOf([.. principal.Claims, new(ClaimTypes.Role, signedIn.Role.ToString())]));
     }

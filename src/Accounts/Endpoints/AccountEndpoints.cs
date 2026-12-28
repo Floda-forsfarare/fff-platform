@@ -68,11 +68,11 @@ public static class AccountEndpoints
             .Produces(StatusCodes.Status204NoContent).Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
 
         login.MapPost("", async (LoginRequest request, SignIn signIn, HttpContext context, TimeProvider time, CancellationToken cancellationToken) =>
-            await StartSessionAsync(await signIn.WithCodeAsync(request.Email, request.Code, cancellationToken), context, time))
+            await StartSessionAsync(await signIn.WithCodeAsync(request.Email, request.Code, cancellationToken), SignInMethod.Code, context, time))
             .Produces(StatusCodes.Status204NoContent).Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
 
         login.MapPost("/password", async (PasswordLoginRequest request, SignIn signIn, HttpContext context, TimeProvider time, CancellationToken cancellationToken) =>
-            await StartSessionAsync(await signIn.WithPasswordAsync(request.Email, request.Password, cancellationToken), context, time))
+            await StartSessionAsync(await signIn.WithPasswordAsync(request.Email, request.Password, cancellationToken), SignInMethod.Password, context, time))
             .Produces(StatusCodes.Status204NoContent).Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
 
         // Open, so that signing out works also when the session is over.
@@ -104,9 +104,9 @@ public static class AccountEndpoints
         me.MapPost("/password", async (PasswordRequest request, SetPassword setPassword, HttpContext context, TimeProvider time) =>
         {
             var signedIn = context.SignedIn();
-            if (await setPassword.RunAsync(signedIn.Account, request.Password, time.GetUtcNow() - signedIn.At) is { } failure)
+            if (await setPassword.RunAsync(signedIn.Account, request.Password, signedIn.Proof(time.GetUtcNow())) is { } failure)
                 return failure.ToHttp();
-            await Session.StartAsync(context, signedIn.Account, signedIn.At, signedIn.SecondFactor is SecondFactorState.Done);
+            await Session.RestartAsync(context, signedIn, signedIn.SecondFactor is SecondFactorState.Done);
             return Results.NoContent();
         })
             .Produces(StatusCodes.Status204NoContent).Produces<ErrorResponse>(StatusCodes.Status400BadRequest)
@@ -115,10 +115,10 @@ public static class AccountEndpoints
         me.MapPost("/authenticator", async (SecondFactor secondFactor, HttpContext context, TimeProvider time) =>
         {
             var signedIn = context.SignedIn();
-            var result = await secondFactor.StartAsync(signedIn.Account, signedIn.SecondFactor, time.GetUtcNow() - signedIn.At);
+            var result = await secondFactor.StartAsync(signedIn.Account, signedIn.SecondFactor, signedIn.Proof(time.GetUtcNow()));
             if (result is not AuthenticatorSetup setup)
                 return result is Failure failure ? failure.ToHttp() : throw new InvalidOperationException("Unknown result");
-            await Session.StartAsync(context, signedIn.Account, signedIn.At, signedIn.SecondFactor is SecondFactorState.Done);
+            await Session.RestartAsync(context, signedIn, signedIn.SecondFactor is SecondFactorState.Done);
             return Results.Ok(new AuthenticatorResponse(setup.Key, setup.Uri));
         })
             .Produces<AuthenticatorResponse>().Produces<ErrorResponse>(StatusCodes.Status401Unauthorized).Produces<ErrorResponse>(StatusCodes.Status403Forbidden);
@@ -126,12 +126,13 @@ public static class AccountEndpoints
         me.MapPost("/authenticator/confirm", async (SecondFactorRequest request, SecondFactor secondFactor, HttpContext context, TimeProvider time, CancellationToken cancellationToken) =>
         {
             var signedIn = context.SignedIn();
-            var result = await secondFactor.ConfirmAsync(signedIn.Account, signedIn.SecondFactor, time.GetUtcNow() - signedIn.At, request.Code, cancellationToken);
+            var result = await secondFactor.ConfirmAsync(signedIn.Account, signedIn.SecondFactor, signedIn.Proof(time.GetUtcNow()), request.Code, cancellationToken);
             if (result is not RecoveryCodes codes)
                 return result is Failure failure ? failure.ToHttp() : throw new InvalidOperationException("Unknown result");
-            await Session.StartAsync(context, signedIn.Account, signedIn.At, secondFactorDone: true);
+            await Session.RestartAsync(context, signedIn, secondFactorDone: true);
             return Results.Ok(new RecoveryCodesResponse(codes.Codes));
         })
+            .RequireRateLimiting(PublicForms.RateLimit)
             .Produces<RecoveryCodesResponse>().Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResponse>(StatusCodes.Status403Forbidden).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
 
@@ -140,18 +141,19 @@ public static class AccountEndpoints
             var signedIn = context.SignedIn();
             if (await secondFactor.EnterAsync(signedIn.Account, signedIn.SecondFactor, request.Code, cancellationToken) is { } failure)
                 return failure.ToHttp();
-            await Session.StartAsync(context, signedIn.Account, signedIn.At, secondFactorDone: true);
+            await Session.RestartAsync(context, signedIn, secondFactorDone: true);
             return Results.NoContent();
         })
+            .RequireRateLimiting(PublicForms.RateLimit)
             .Produces(StatusCodes.Status204NoContent).Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResponse>(StatusCodes.Status403Forbidden).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
     }
 
-    private static async Task<IResult> StartSessionAsync(Result<Account> result, HttpContext context, TimeProvider time)
+    private static async Task<IResult> StartSessionAsync(Result<Account> result, SignInMethod by, HttpContext context, TimeProvider time)
     {
         if (result is not Account account)
             return result is Failure failure ? failure.ToHttp() : throw new InvalidOperationException("Unknown result");
-        await Session.StartAsync(context, account, time.GetUtcNow());
+        await Session.StartAsync(context, account, time.GetUtcNow(), by);
         return Results.NoContent();
     }
 }

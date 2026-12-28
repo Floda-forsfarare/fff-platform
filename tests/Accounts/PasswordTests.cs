@@ -68,6 +68,14 @@ public sealed class PasswordTests(PlatformFixture platform)
     [InlineData("aaaaaaaaaaaaaa")]
     [InlineData("123456789012")]
     [InlineData("nils@example.com")]
+    [InlineData("1qaz2wsx3edc")]
+    [InlineData("q1w2e3r4t5y6")]
+    [InlineData("zaq12wsxcde3")]
+    [InlineData("qazwsxedcrfv")]
+    [InlineData("monkey123456")]
+    [InlineData("superman1234")]
+    [InlineData("michael12345")]
+    [InlineData("Stockholm2026")]
     [InlineData("flodaforsfarare")]
     public async Task A_weak_password_is_refused(string? password)
     {

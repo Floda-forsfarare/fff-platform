@@ -7,6 +7,7 @@ using Fff.Platform.Accounts.Core;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static Fff.Platform.Tests.Accounts.LoginTests;
 
 namespace Fff.Platform.Tests.Accounts;
@@ -17,16 +18,19 @@ public sealed class SecondFactorTests(PlatformFixture platform)
 
     private Task<TestApp> AppAsync() => platform.AppAsync(host => host.UseSetting("Accounts:BoardEmails", Board));
 
-    /// <summary>What the app on the phone shows (RFC 6238). Identity reads the real clock, not the test's.</summary>
-    private static string AppCode(string key)
+    /// <summary>
+    /// What the app on the phone shows (RFC 6238), now or some half minutes on: a code works once, and up to
+    /// two steps early. Identity reads the real clock, not the test's.
+    /// </summary>
+    private static string AppCode(string key, int step = 0)
     {
         const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
         var bits = string.Concat(key.Select(c => Convert.ToString(alphabet.IndexOf(c), 2).PadLeft(5, '0')));
         var secret = Enumerable.Range(0, bits.Length / 8).Select(i => Convert.ToByte(bits.Substring(i * 8, 8), 2)).ToArray();
-        var step = new byte[8];
-        BinaryPrimitives.WriteInt64BigEndian(step, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+        var counter = new byte[8];
+        BinaryPrimitives.WriteInt64BigEndian(counter, (DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30) + step);
 #pragma warning disable CA5350 // The standard, and every app, uses SHA-1.
-        var hash = HMACSHA1.HashData(secret, step);
+        var hash = HMACSHA1.HashData(secret, counter);
 #pragma warning restore CA5350
         var number = BinaryPrimitives.ReadInt32BigEndian(hash.AsSpan(hash[^1] & 15)) & int.MaxValue;
         return (number % 1_000_000).ToString("D6");
@@ -76,7 +80,7 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(browser, "12")).StatusCode);
         Assert.Equal(("member", "enter_code"), await StateAsync(browser));
 
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(key))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
         Assert.Equal(("board", "done"), await StateAsync(browser));
     }
 
@@ -102,9 +106,9 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         using var browser = await SignedInAsync(app, Board);
         for (var i = 0; i < 5; i++)
             Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(browser, "12")).StatusCode);
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await EnterAsync(browser, AppCode(key))).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
         app.Clock.Now += TimeSpan.FromHours(1);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(key))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
     }
 
     [Fact]
@@ -146,11 +150,11 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = "12" }, Cancel)).StatusCode);
 
         using var browser = await SignedInAsync(app, Board);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(old))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(old, 1))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await browser.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = AppCode(key) }, Cancel)).StatusCode);
         using var next = await SignedInAsync(app, Board);
-        Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(next, AppCode(old))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(next, AppCode(key))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(next, AppCode(old, 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(next, AppCode(key, 1))).StatusCode);
     }
 
     [Fact]
@@ -163,6 +167,82 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = AppCode(key) }, Cancel)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await StartAsync(browser)).StatusCode);
         Assert.Equal(("member", "set_up"), await StateAsync(browser));
+    }
+
+    [Fact]
+    public async Task The_first_setup_needs_a_mailed_code_and_not_only_a_password()
+    {
+        await using var app = await AppAsync();
+        using var first = await SignedInAsync(app, Board);
+        const string password = "stol moln tretton gurka";
+        Assert.Equal(HttpStatusCode.NoContent, (await first.PostAsJsonAsync("/api/me/password", new { password }, Cancel)).StatusCode);
+        using var browser = Browser(app);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsJsonAsync("/api/login/password", new { email = Board, password }, Cancel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await StartAsync(browser)).StatusCode);
+        // The first session is still one with a code, though the password started it anew.
+        await SetUpAsync(first);
+    }
+
+    [Fact]
+    public async Task A_code_from_the_app_works_once()
+    {
+        await using var app = await AppAsync();
+        using var first = await SignedInAsync(app, Board);
+        var (key, _) = await SetUpAsync(first);
+        var code = AppCode(key, 1);
+        using var second = await SignedInAsync(app, Board);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(second, code)).StatusCode);
+        using var third = await SignedInAsync(app, Board);
+        Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(third, code)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task An_empty_code_is_a_wrong_code(string? code)
+    {
+        await using var app = await AppAsync();
+        using var first = await SignedInAsync(app, Board);
+        await SetUpAsync(first);
+        using var browser = await SignedInAsync(app, Board);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsJsonAsync("/api/me/second-factor", new { code }, Cancel)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_account_takes_twenty_wrong_codes_a_day()
+    {
+        await using var app = await AppAsync();
+        using var browser = await SignedInAsync(app, Board);
+        var account = await app.InDbAsync(db => db.Set<Account>().SingleAsync(Cancel));
+        await using var scope = app.Services.CreateAsyncScope();
+        var limits = scope.ServiceProvider.GetRequiredService<AttemptLimits>();
+        var taken = 0;
+        for (var hour = 0; hour < 6; hour++, app.Clock.Now += TimeSpan.FromHours(1))
+            for (var i = 0; i < 6; i++)
+                taken += await limits.TakeSecondFactorAsync(account, Cancel) ? 1 : 0;
+        Assert.Equal(20, taken);
+        app.Clock.Now += TimeSpan.FromDays(1);
+        Assert.True(await limits.TakeSecondFactorAsync(account, Cancel));
+    }
+
+    [Fact]
+    public async Task A_change_of_app_that_fails_half_way_changes_nothing()
+    {
+        await using var app = await AppAsync();
+        using var owner = await SignedInAsync(app, Board);
+        var (old, _) = await SetUpAsync(owner);
+        var key = (await (await StartAsync(owner)).Content.ReadFromJsonAsync<JsonElement>(Cancel)).GetProperty("key").GetString()!;
+        await app.InDbAsync(db => db.Database.ExecuteSqlRawAsync("""
+            create function fail() returns trigger language plpgsql as $$ begin raise exception 'broken'; end $$;
+            create trigger fail before update on account_token for each row when (new.name = 'RecoveryCodes') execute function fail();
+            """, Cancel));
+        Assert.Equal(HttpStatusCode.InternalServerError, (await owner.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = AppCode(key) }, Cancel)).StatusCode);
+
+        Assert.Equal(("board", "done"), await StateAsync(owner));
+        using var browser = await SignedInAsync(app, Board);
+        Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(browser, AppCode(key, 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(old, 1))).StatusCode);
     }
 
     [Fact]
