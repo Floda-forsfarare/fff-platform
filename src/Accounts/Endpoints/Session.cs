@@ -8,6 +8,14 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Fff.Platform.Accounts.Endpoints;
 
+public sealed record SignedIn(Account Account, Access Access, SecondFactorState SecondFactor, DateTimeOffset At)
+{
+    /// <summary>What the account may do now: the board has only a member's rights before the second factor.</summary>
+    public Role Role => SecondFactor is SecondFactorState.Done ? Access.Role : Role.Member;
+
+    public override string ToString() => $"{nameof(SignedIn)} {Role}";
+}
+
 /// <summary>
 /// The site's session cookie. It says only which account signed in and when. What that gives is looked
 /// up on every request, so who leaves the club or the board loses it at once.
@@ -16,6 +24,7 @@ public static class Session
 {
     private const string Stamp = "stamp";
     private const string SignedInAt = "signed_in_at";
+    private const string SecondFactorDone = "second_factor";
 
     public static void Configure(CookieAuthenticationOptions cookie)
     {
@@ -32,18 +41,20 @@ public static class Session
         cookie.Events.OnRedirectToAccessDenied = context => new Failure(FailureKind.Refused, "not_allowed", "Du har inte behörighet till det här.").ToHttp().ExecuteAsync(context.HttpContext);
     }
 
-    public static Task StartAsync(HttpContext context, Account account, DateTimeOffset now) => context.SignInAsync(
+    /// <summary>Also starts the current one anew, when a change of the account has ended all of them.</summary>
+    public static Task StartAsync(HttpContext context, Account account, DateTimeOffset signedInAt, bool secondFactorDone = false) => context.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
         PrincipalOf([
             new(ClaimTypes.NameIdentifier, account.Id.ToString()),
             new(Stamp, account.SecurityStamp!),
-            new(SignedInAt, now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
+            new(SignedInAt, signedInAt.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
+            .. secondFactorDone ? [new Claim(SecondFactorDone, "true")] : Array.Empty<Claim>(),
         ]),
         new AuthenticationProperties { IsPersistent = true });
 
-    /// <summary>What the signed in account may do. Only for endpoints that require login.</summary>
-    public static Access AccessOf(this HttpContext context) =>
-        context.Features.Get<Access>() ?? throw new InvalidOperationException("Nobody is signed in");
+    /// <summary>Who is signed in. Only for endpoints that require login.</summary>
+    public static SignedIn SignedIn(this HttpContext context) =>
+        context.Features.Get<SignedIn>() ?? throw new InvalidOperationException("Nobody is signed in");
 
     /// <summary>Also when the session gives nothing just now: the membership may come back, and the session with it.</summary>
     public static async Task EndAsync(HttpContext context, EndSessions endSessions)
@@ -71,8 +82,12 @@ public static class Session
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return;
         }
-        context.HttpContext.Features.Set(access);
-        context.ReplacePrincipal(PrincipalOf([.. principal.Claims, new(ClaimTypes.Role, access.Role.ToString())]));
+        var secondFactor = access.Role is not Role.Board ? SecondFactorState.NotNeeded
+            : !account!.TwoFactorEnabled ? SecondFactorState.SetUp
+            : principal.HasClaim(SecondFactorDone, "true") ? SecondFactorState.Done : SecondFactorState.EnterCode;
+        var signedIn = new SignedIn(account!, access, secondFactor, signedInAt);
+        context.HttpContext.Features.Set(signedIn);
+        context.ReplacePrincipal(PrincipalOf([.. principal.Claims, new(ClaimTypes.Role, signedIn.Role.ToString())]));
     }
 
     private static ClaimsPrincipal PrincipalOf(IEnumerable<Claim> claims) => new(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));

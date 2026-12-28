@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Fff.Platform.Accounts.Core;
@@ -11,6 +13,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Fff.Platform.Tests.Accounts;
@@ -410,17 +413,39 @@ public sealed partial class LoginTests(PlatformFixture platform)
     [Fact]
     public async Task The_keys_that_sign_sessions_are_encrypted_with_the_certificate()
     {
-        using var rsa = System.Security.Cryptography.RSA.Create(2048);
-        using var certificate = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=test", rsa, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1)
-            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(-1));
-        var pfx = Convert.ToBase64String(certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx));
-        await using var app = await platform.AppAsync(host => host.UseSetting("Accounts:KeyCertificate", pfx));
-
-        // Also one that has expired: nobody but us needs to trust it.
-        var protector = app.Service<CodeProtector>();
-        Assert.Equal("123456", protector.Unprotect(protector.Protect("123456")));
+        await using var app = await platform.AppAsync(host => host.UseSetting("Accounts:KeyCertificate", NewCertificate()));
+        app.Service<CodeProtector>().Protect("123456");
         var xml = (await app.InDbAsync(db => db.Set<DataProtectionKey>().SingleAsync(Cancel))).Xml!;
         Assert.Contains("EncryptedData", xml);
         Assert.DoesNotContain("<value>", xml);
+    }
+
+    [Fact]
+    public async Task What_was_encrypted_can_be_read_after_a_restart_and_with_a_new_certificate()
+    {
+        var (old, next) = (NewCertificate(), NewCertificate());
+        await using var first = await platform.AppAsync(host => host.UseSetting("Accounts:KeyCertificate", old));
+        var secret = first.Service<CodeProtector>().Protect("123456");
+        var database = first.Service<IConfiguration>()["ConnectionStrings:Database"]!;
+
+        Assert.Equal("123456", await ReadAsync(old, previous: ""));
+        Assert.Equal("123456", await ReadAsync(next, previous: old));
+        Assert.Null(await ReadAsync(next, previous: ""));
+
+        async Task<string?> ReadAsync(string current, string previous)
+        {
+            await using var app = await platform.AppAsync(host => host.UseSetting("ConnectionStrings:Database", database)
+                .UseSetting("Accounts:KeyCertificate", current).UseSetting("Accounts:PreviousKeyCertificate", previous));
+            return app.Service<CodeProtector>().Unprotect(secret);
+        }
+    }
+
+    /// <summary>One that has expired: nobody but us needs to trust it.</summary>
+    private static string NewCertificate()
+    {
+        using var rsa = RSA.Create(2048);
+        using var certificate = new CertificateRequest("CN=test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(-1));
+        return Convert.ToBase64String(certificate.Export(X509ContentType.Pfx));
     }
 }

@@ -8,5 +8,10 @@ namespace Fff.Platform.Accounts;
 [JsonSerializable(typeof(LoginCodePayload))]
 [JsonSerializable(typeof(LoginCodeRequest))]
 [JsonSerializable(typeof(LoginRequest))]
+[JsonSerializable(typeof(PasswordLoginRequest))]
+[JsonSerializable(typeof(PasswordRequest))]
+[JsonSerializable(typeof(SecondFactorRequest))]
+[JsonSerializable(typeof(AuthenticatorResponse))]
+[JsonSerializable(typeof(RecoveryCodesResponse))]
 [JsonSerializable(typeof(MeResponse))]
 public sealed partial class AccountsJson : JsonSerializerContext;

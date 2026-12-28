@@ -12,6 +12,7 @@ public sealed class AccountsJob(PlatformDbContext db, TimeProvider time) : IHour
     {
         var now = time.GetUtcNow();
         await db.Set<LoginCode>().Where(code => code.HourEndsAt < now && code.ExpiresAt < now).ExecuteDeleteAsync(cancellationToken);
+        await db.Set<AttemptCount>().Where(count => count.WindowEndsAt < now).ExecuteDeleteAsync(cancellationToken);
         var unused = now - Account.KeepUnused;
         await db.Set<Account>().Where(account => account.LastSignInAt < unused).ExecuteDeleteAsync(cancellationToken);
     }

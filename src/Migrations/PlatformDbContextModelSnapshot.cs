@@ -17,7 +17,7 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228104011_Accounts";
+    public override string LastMigrationId => "20261228105045_AccountPasswords";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -93,6 +93,25 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("account");
+            });
+
+        modelBuilder.Entity("Fff.Platform.Accounts.Core.AttemptCount", b =>
+            {
+                b.Property<string>("Key")
+                    .HasColumnType("text")
+                    .HasColumnName("key");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<DateTimeOffset>("WindowEndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("window_ends_at");
+
+                b.HasKey("Key");
+
+                b.ToTable("attempt_count");
             });
 
         modelBuilder.Entity("Fff.Platform.Accounts.Core.LoginCode", b =>
@@ -489,6 +508,29 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("data_protection_key");
             });
 
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<string>("LoginProvider")
+                    .HasColumnType("text")
+                    .HasColumnName("login_provider");
+
+                b.Property<string>("Name")
+                    .HasColumnType("text")
+                    .HasColumnName("name");
+
+                b.Property<string>("Value")
+                    .HasColumnType("text")
+                    .HasColumnName("value");
+
+                b.HasKey("UserId", "LoginProvider", "Name");
+
+                b.ToTable("account_token");
+            });
+
         modelBuilder.Entity("Fff.Platform.Membership.Core.Payment", b =>
             {
                 b.HasOne("Fff.Platform.Membership.Core.Household", null)
@@ -503,6 +545,15 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Fff.Platform.Membership.Core.Household", null)
                     .WithMany("People")
                     .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
+            {
+                b.HasOne("Fff.Platform.Accounts.Core.Account", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

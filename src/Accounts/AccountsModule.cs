@@ -2,12 +2,13 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography.X509Certificates;
 using Fff.Platform.Accounts.Core;
 using Fff.Platform.Accounts.Endpoints;
+using Fff.Platform.Accounts.Infrastructure;
 using Fff.Platform.Mail.Core;
 using Fff.Platform.Shared;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 
 namespace Fff.Platform.Accounts;
 
@@ -29,6 +30,12 @@ public sealed class AccountSecrets
     /// the sessions, which are in the database: a copy of the database alone must not be enough to sign in.
     /// </summary>
     [Required] public string KeyCertificate { get; init; } = "";
+
+    /// <summary>
+    /// The one before, kept when it is replaced. The keys also encrypt the board's second factors, which
+    /// would otherwise be lost.
+    /// </summary>
+    public string PreviousKeyCertificate { get; init; } = "";
 }
 
 public static class AccountsModule
@@ -44,12 +51,22 @@ public static class AccountsModule
             .AddScoped<LoginCodes>()
             .AddScoped<RequestLoginCode>()
             .AddScoped<EndSessions>()
+            .AddScoped<AttemptLimits>()
+            .AddScoped<SetPassword>()
+            .AddScoped<SecondFactor>()
             .AddScoped<SignIn>()
             .AddScoped<IHourlyJob, AccountsJob>();
 
         // The address is the name, and an address may hold any letter.
-        builder.Services.AddIdentityCore<Account>(identity => identity.User.AllowedUserNameCharacters = "")
-            .AddUserStore<UserOnlyStore<Account, PlatformDbContext, Guid>>();
+        builder.Services.AddIdentityCore<Account>(identity =>
+            {
+                identity.User.AllowedUserNameCharacters = "";
+                identity.Password.RequiredLength = 12;
+                identity.Password.RequireDigit = identity.Password.RequireLowercase = identity.Password.RequireUppercase = identity.Password.RequireNonAlphanumeric = false;
+            })
+            .AddUserStore<AccountStore>()
+            .AddPasswordValidator<CommonPasswords>()
+            .AddTokenProvider<AuthenticatorTokenProvider<Account>>(TokenOptions.DefaultAuthenticatorProvider);
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(Session.Configure);
         // Every endpoint needs a login unless it says otherwise.
         builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
@@ -60,8 +77,14 @@ public static class AccountsModule
         builder.Services.Remove(builder.Services.Single(service => service.ImplementationType?.Name == "DataProtectionHostedService"));
         if (!builder.UsesFakes())
             builder.AddValidatedOptions<AccountSecrets>("Accounts");
-        if (builder.Configuration["Accounts:KeyCertificate"] is { Length: > 0 } certificate)
-            keys.ProtectKeysWithCertificate(X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(certificate), password: null));
+        if (Certificate(nameof(AccountSecrets.KeyCertificate)) is { } current)
+            keys.ProtectKeysWithCertificate(current);
+        if (Certificate(nameof(AccountSecrets.PreviousKeyCertificate)) is { } previous)
+            keys.UnprotectKeysWithAnyCertificate(previous);
+
+        X509Certificate2? Certificate(string setting) => builder.Configuration[$"Accounts:{setting}"] is { Length: > 0 } pfx
+            ? X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(pfx), password: null)
+            : null;
     }
 
     public static void MapAccounts(this WebApplication app) => AccountEndpoints.Map(app.MapGroup("/api"));
