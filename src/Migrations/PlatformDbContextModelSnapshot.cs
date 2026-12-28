@@ -17,7 +17,7 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228084925_ClubhouseKeys";
+    public override string LastMigrationId => "20261228104011_Accounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,105 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Fff.Platform.Accounts.Core.Account", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("AccessFailedCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("access_failed_count");
+
+                b.Property<string>("ConcurrencyStamp")
+                    .IsConcurrencyToken()
+                    .HasColumnType("text")
+                    .HasColumnName("concurrency_stamp");
+
+                b.Property<string>("Email")
+                    .HasColumnType("text")
+                    .HasColumnName("email");
+
+                b.Property<bool>("EmailConfirmed")
+                    .HasColumnType("boolean")
+                    .HasColumnName("email_confirmed");
+
+                b.Property<DateTimeOffset>("LastSignInAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_sign_in_at");
+
+                b.Property<bool>("LockoutEnabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("lockout_enabled");
+
+                b.Property<DateTimeOffset?>("LockoutEnd")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("lockout_end");
+
+                b.Property<string>("NormalizedEmail")
+                    .HasColumnType("text")
+                    .HasColumnName("normalized_email");
+
+                b.Property<string>("NormalizedUserName")
+                    .HasColumnType("text")
+                    .HasColumnName("normalized_user_name");
+
+                b.Property<string>("PasswordHash")
+                    .HasColumnType("text")
+                    .HasColumnName("password_hash");
+
+                b.Property<string>("SecurityStamp")
+                    .HasColumnType("text")
+                    .HasColumnName("security_stamp");
+
+                b.Property<bool>("TwoFactorEnabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("two_factor_enabled");
+
+                b.Property<string>("UserName")
+                    .HasColumnType("text")
+                    .HasColumnName("user_name");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NormalizedEmail")
+                    .IsUnique();
+
+                b.ToTable("account");
+            });
+
+        modelBuilder.Entity("Fff.Platform.Accounts.Core.LoginCode", b =>
+            {
+                b.Property<string>("Address")
+                    .HasColumnType("text")
+                    .HasColumnName("address");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<DateTimeOffset>("HourEndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("hour_ends_at");
+
+                b.Property<string>("ProtectedCode")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("protected_code");
+
+                b.Property<int>("Requests")
+                    .HasColumnType("integer")
+                    .HasColumnName("requests");
+
+                b.HasKey("Address");
+
+                b.ToTable("login_code");
+            });
 
         modelBuilder.Entity("Fff.Platform.ClubhouseKeys.Core.ClubhouseKey", b =>
             {
@@ -366,6 +465,28 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Name");
 
                 b.ToTable("job_lease");
+            });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("FriendlyName")
+                    .HasColumnType("text")
+                    .HasColumnName("friendly_name");
+
+                b.Property<string>("Xml")
+                    .HasColumnType("text")
+                    .HasColumnName("xml");
+
+                b.HasKey("Id");
+
+                b.ToTable("data_protection_key");
             });
 
         modelBuilder.Entity("Fff.Platform.Membership.Core.Payment", b =>

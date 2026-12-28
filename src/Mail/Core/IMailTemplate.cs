@@ -16,5 +16,8 @@ public interface IMailTemplate
 {
     string Name { get; }
 
+    /// <summary>Someone waits for it: it goes first, and has a part of the day's budget to itself.</summary>
+    bool IsUrgent => false;
+
     RenderedMail Render(string payload);
 }

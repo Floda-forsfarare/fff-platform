@@ -25,7 +25,7 @@ public static class PublicForms
         builder.Services.AddCors();
         builder.Services.AddOptions<Microsoft.AspNetCore.Cors.Infrastructure.CorsOptions>()
             .Configure<Microsoft.Extensions.Options.IOptions<SiteOptions>>((cors, site) => cors.AddDefaultPolicy(policy => policy
-                .WithOrigins(site.Value.Origins).WithMethods("GET", "POST").WithHeaders("Content-Type")));
+                .WithOrigins(site.Value.Origins).WithMethods("GET", "POST").WithHeaders("Content-Type").AllowCredentials()));
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

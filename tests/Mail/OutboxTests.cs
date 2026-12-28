@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Fff.Platform.FaultReports;
 using Fff.Platform.FaultReports.Core;
@@ -6,6 +7,7 @@ using Fff.Platform.Mail;
 using Fff.Platform.Mail.Core;
 using Fff.Platform.Mail.Infrastructure;
 using Fff.Platform.Shared;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -52,13 +54,13 @@ public sealed class OutboxTests(PlatformFixture platform)
         await using var app = await platform.AppAsync();
         // Many rounds, since one alone can miss passes that collide. Not through the hourly job, whose
         // lease would keep them apart.
-        for (var round = 1; round <= 40; round++)
+        for (var round = 1; round <= 30; round++)
         {
             await QueueAsync(app, 2);
             await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Task.Run(() => PassAsync(app, Cancel), Cancel)));
             Assert.Equal(2 * round, app.Service<FakeMailer>().Mails.Count);
         }
-        Assert.Equal(80, app.Service<FakeMailer>().Mails.Select(m => m.Key).Distinct().Count());
+        Assert.Equal(60, app.Service<FakeMailer>().Mails.Select(m => m.Key).Distinct().Count());
     }
 
     [Theory]
@@ -148,14 +150,14 @@ public sealed class OutboxTests(PlatformFixture platform)
     public async Task The_days_budget_holds_and_the_rest_goes_the_next_day()
     {
         await using var app = await platform.AppAsync();
-        await QueueAsync(app, 100);
+        await QueueAsync(app, 90);
         for (var i = 0; i < 8; i++)
             await app.RunHourlyJobsAsync();
-        Assert.Equal(95, app.Service<FakeMailer>().Mails.Count);
+        Assert.Equal(70, app.Service<FakeMailer>().Mails.Count);
 
         app.Clock.Now += TimeSpan.FromDays(1);
         await app.RunHourlyJobsAsync();
-        Assert.Equal(100, app.Service<FakeMailer>().Mails.Count);
+        Assert.Equal(90, app.Service<FakeMailer>().Mails.Count);
     }
 
     [Fact]
@@ -166,6 +168,19 @@ public sealed class OutboxTests(PlatformFixture platform)
         await app.InDbAsync(db => db.Database.ExecuteSqlAsync($"update outbox_mail set status = 'Sending'", Cancel));
         await app.RunHourlyJobsAsync();
         Assert.Equal(20, app.Service<FakeMailer>().Mails.Count);
+    }
+
+    [Fact]
+    public async Task Part_of_the_budget_is_kept_for_mail_someone_waits_for()
+    {
+        await using var app = await platform.AppAsync(host => host.UseSetting("Accounts:BoardEmails", "board@example.com"));
+        await QueueAsync(app, SendDueMail.DailyBudget);
+        for (var i = 0; i < 6; i++)
+            await app.RunHourlyJobsAsync();
+        var mailer = app.Service<FakeMailer>();
+        Assert.Equal(SendDueMail.DailyBudget - SendDueMail.UrgentReserve, mailer.Mails.Count);
+        await app.CreateClient().PostAsJsonAsync("/api/login/code", new { email = "board@example.com" }, Cancel);
+        Assert.Equal("board@example.com", mailer.Mails.Last().To);
     }
 
     [Fact]

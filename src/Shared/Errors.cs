@@ -39,6 +39,7 @@ public static class Errors
         statusCode: failure.Kind switch
         {
             FailureKind.Invalid => StatusCodes.Status400BadRequest,
+            FailureKind.NotSignedIn => StatusCodes.Status401Unauthorized,
             FailureKind.Refused => StatusCodes.Status403Forbidden,
             FailureKind.NotFound => StatusCodes.Status404NotFound,
             FailureKind.Conflict => StatusCodes.Status409Conflict,

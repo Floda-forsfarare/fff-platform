@@ -17,7 +17,7 @@ namespace Fff.Platform.Tests;
 public sealed class PlatformFixture : IAsyncLifetime
 {
     private const string Template = "platform_template";
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17").Build();
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17").WithCommand("-c", "max_connections=500").Build();
     private readonly SemaphoreSlim _copying = new(1);
 
     public async ValueTask InitializeAsync()
@@ -87,6 +87,7 @@ public sealed class TestApp(string database, Action<IWebHostBuilder>? configure 
             .UseSetting("Site:Origins:0", Site)
             .UseSetting("Site:ApiUrl", "https://api.example")
             .UseSetting("Jobs:Secret", JobSecret)
+            .UseSetting("Accounts:LoginAnswerTime", "00:00:00")
             .UseSetting("ClubhouseKeys:AllowedEmails", "everyone")
             .UseSetting("Membership:SignupOpen", "true")
             .UseSetting("Membership:SealingKey", Convert.ToBase64String(new byte[32]))

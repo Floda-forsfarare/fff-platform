@@ -6,6 +6,7 @@ public union Result<T>(T, Failure) where T : notnull;
 public enum FailureKind
 {
     Invalid,
+    NotSignedIn,
     Refused,
     NotFound,
     Conflict,
