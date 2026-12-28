@@ -11,6 +11,7 @@ public sealed class LoginCodeMail(CodeProtector protector) : IMailTemplate
 
     public string Name => TemplateName;
     public bool IsUrgent => true;
+    public TimeSpan? Lifetime => LoginCode.Lifetime;
 
     public RenderedMail Render(string payload)
     {

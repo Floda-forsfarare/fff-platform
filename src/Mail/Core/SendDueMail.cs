@@ -17,6 +17,7 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
+        await DropOutdatedAsync(now, cancellationToken);
         var room = DailyBudget - await UsedTodayAsync(now, cancellationToken);
         if (room <= 0)
         {
@@ -65,6 +66,22 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
             }
             // Not the pass's token: what was sent, and what was not, must be written down.
             await db.SaveChangesAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>Before any mail is claimed, so that one out of date never uses the budget.</summary>
+    private async Task DropOutdatedAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        foreach (var template in templates)
+        {
+            if (template.Lifetime is not { } lifetime)
+                continue;
+            await db.Database.ExecuteSqlAsync($"""
+                update outbox_mail as mail set status = 'Failed', last_error = 'Out of date'
+                where template = {template.Name} and (status = 'Pending' or (status = 'Sending' and next_attempt_at <= {now}))
+                  and (created_at <= {now - lifetime}
+                    or exists (select from outbox_mail as newer where newer.template = mail.template and newer."to" = mail."to" and newer.created_at > mail.created_at))
+                """, cancellationToken);
         }
     }
 

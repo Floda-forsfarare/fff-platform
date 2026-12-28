@@ -6,7 +6,8 @@ namespace Fff.Platform.Accounts.Core;
 
 /// <summary>
 /// Mails a code to an address that may sign in. The answer is the same for any address, and takes as
-/// long, so it does not tell who is a member.
+/// long, so it does not tell who is a member: it never waits for the mail provider, unless the answer
+/// time is zero and there is nothing to hide it in.
 /// </summary>
 public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, LoginCodes codes, IMailbox mailbox, IOptions<AccountOptions> options, AccountsTelemetry telemetry)
 {
@@ -14,11 +15,12 @@ public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, L
     {
         if (Email.Parse(address?.ToLowerInvariant()) is not { } email)
             return new(FailureKind.Invalid, "invalid_email", "E-postadressen ser inte giltig ut.");
-        await Task.WhenAll(SendAsync(email, cancellationToken), Task.Delay(options.Value.LoginAnswerTime, cancellationToken));
+        var answerTime = options.Value.LoginAnswerTime;
+        await Task.WhenAll(SendAsync(email, answerTime == TimeSpan.Zero, cancellationToken), Task.Delay(answerTime, cancellationToken));
         return null;
     }
 
-    private async Task SendAsync(Email email, CancellationToken cancellationToken)
+    private async Task SendAsync(Email email, bool waitForMail, CancellationToken cancellationToken)
     {
         if (await access.OfAsync(email.Address, cancellationToken) is null)
         {
@@ -36,6 +38,9 @@ public sealed class RequestLoginCode(PlatformDbContext db, AccessRules access, L
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         telemetry.Login("code_queued");
-        await mailbox.SendDueAsync();
+        // It never throws, and has a scope and a deadline of its own, so it may outlive the request.
+        var sending = mailbox.SendDueAsync();
+        if (waitForMail)
+            await sending;
     }
 }

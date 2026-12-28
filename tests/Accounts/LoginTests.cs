@@ -10,6 +10,7 @@ using Fff.Platform.Shared;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -103,6 +104,50 @@ public sealed partial class LoginTests(PlatformFixture platform)
         var started = System.Diagnostics.Stopwatch.StartNew();
         await AskForCodeAsync(Browser(app), "stranger@example.com");
         Assert.True(started.Elapsed > TimeSpan.FromSeconds(0.9));
+    }
+
+    [Fact]
+    public async Task A_slow_mail_provider_does_not_slow_the_answer()
+    {
+        await using var app = await platform.AppAsync(host => host.UseSetting("Accounts:BoardEmails", Board)
+            .UseSetting("Accounts:LoginAnswerTime", "00:00:01")
+            .ConfigureTestServices(services => services.AddSingleton<IMailer, SlowMailer>()));
+        using var browser = Browser(app);
+        // The first request of an application is slow by itself.
+        await AskForCodeAsync(browser, "stranger@example.com");
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        await AskForCodeAsync(browser, Board);
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(3));
+    }
+
+    private sealed class SlowMailer : IMailer
+    {
+        public async Task<SendOutcome> SendAsync(string to, RenderedMail mail, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            return new Sent();
+        }
+    }
+
+    [Fact]
+    public async Task A_code_that_was_replaced_or_has_expired_is_not_mailed()
+    {
+        await using var app = await AppAsync();
+        using var browser = Browser(app);
+        var mailer = app.Service<FakeMailer>();
+        mailer.Outcome = new TryLater("busy");
+        await AskForCodeAsync(browser, Board);
+        app.Clock.Now += TimeSpan.FromMinutes(1);
+        mailer.Outcome = new Sent();
+        await AskForCodeAsync(browser, Board);
+        Assert.Single(mailer.Mails);
+
+        mailer.Outcome = new TryLater("busy");
+        await AskForCodeAsync(browser, Board);
+        app.Clock.Now += LoginCode.Lifetime;
+        mailer.Outcome = new Sent();
+        await app.RunHourlyJobsAsync();
+        Assert.Single(mailer.Mails);
     }
 
     [Fact]
