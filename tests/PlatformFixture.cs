@@ -1,9 +1,11 @@
 using Fff.Platform.Shared;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -87,6 +89,20 @@ public sealed class TestApp(string database, Action<IWebHostBuilder>? configure 
             .UseSetting("Jobs:Secret", JobSecret)
             .ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
         configure?.Invoke(builder);
+    }
+
+    /// <summary>
+    /// What is wrong with a module's settings. Without starting the application: a failed start cleans
+    /// up after itself, which can hide the reason on a slow machine.
+    /// </summary>
+    public static string SettingsError<TOptions>(Action<WebApplicationBuilder> addModule, params (string Key, string Value)[] settings) where TOptions : class
+    {
+        var builder = WebApplication.CreateBuilder();
+        foreach (var (key, value) in settings)
+            builder.Configuration[key] = value;
+        addModule(builder);
+        using var services = builder.Services.BuildServiceProvider();
+        return Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IOptions<TOptions>>().Value).Message;
     }
 
     public T Service<T>() where T : notnull => Services.GetRequiredService<T>();

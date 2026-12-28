@@ -219,11 +219,8 @@ public sealed class FaultReportTests(PlatformFixture platform)
     [Theory]
     [InlineData("info@localhost")]
     [InlineData(null)]
-    public async Task An_address_for_reports_that_cannot_be_mailed_stops_the_start(string? address)
-    {
-        await using var app = await platform.AppAsync(host => host.UseSetting("FaultReports:NotifyEmail", address ?? $"{new string('a', 250)}@example.com"));
-        Assert.Contains("NotifyEmail", Assert.ThrowsAny<Exception>(() => app.CreateClient()).ToString());
-    }
+    public void An_address_for_reports_that_cannot_be_mailed_stops_the_start(string? address) =>
+        Assert.Contains("NotifyEmail", TestApp.SettingsError<FaultReportOptions>(builder => builder.AddFaultReports(), ("ExternalServices:Fake", "true"), ("FaultReports:NotifyEmail", address ?? $"{new string('a', 250)}@example.com")));
 
     [Theory]
     [InlineData(TestApp.Site, true)]

@@ -7,6 +7,8 @@ namespace Fff.Platform.Tests.Shared;
 
 public sealed class HourlyJobsTests(PlatformFixture platform)
 {
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task Only_the_scheduler_may_run_the_jobs()
     {
@@ -28,10 +30,14 @@ public sealed class HourlyJobsTests(PlatformFixture platform)
     [Fact]
     public async Task Two_runs_at_once_do_the_work_once_and_the_next_run_does_it_again()
     {
-        var job = new CountingJob { Takes = TimeSpan.FromMilliseconds(500) };
+        var job = new CountingJob(waits: true);
         await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services => services.AddSingleton<IHourlyJob>(job)));
-        await Task.WhenAll(app.RunHourlyJobsAsync(), app.RunHourlyJobsAsync());
+        var first = app.RunHourlyJobsAsync();
+        await job.Started.WaitAsync(Cancel);
+        await app.RunHourlyJobsAsync();
         Assert.Equal(1, job.Runs);
+        job.LetFinish();
+        await first;
         await app.RunHourlyJobsAsync();
         Assert.Equal(2, job.Runs);
     }
@@ -39,11 +45,16 @@ public sealed class HourlyJobsTests(PlatformFixture platform)
     [Fact]
     public async Task A_scheduler_that_hangs_up_does_not_stop_the_jobs()
     {
-        var slow = new CountingJob { Takes = TimeSpan.FromMilliseconds(500) };
+        var slow = new CountingJob(waits: true);
         await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services => services.AddSingleton<IHourlyJob>(slow)));
-        using var hangsUp = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => app.RunHourlyJobsAsync(cancellationToken: hangsUp.Token));
-        Assert.True(SpinWait.SpinUntil(() => slow.Finished == 1, TimeSpan.FromSeconds(10)));
+        using var hangsUp = new CancellationTokenSource();
+        var call = app.RunHourlyJobsAsync(cancellationToken: hangsUp.Token);
+        await slow.Started.WaitAsync(Cancel);
+        await hangsUp.CancelAsync();
+        // Before the call is awaited: the test server lets go of it only when the job is done.
+        slow.LetFinish();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+        await slow.Finished.WaitAsync(TimeSpan.FromSeconds(10), Cancel);
     }
 
     private sealed class FailingJob : IHourlyJob
@@ -52,20 +63,28 @@ public sealed class HourlyJobsTests(PlatformFixture platform)
         public Task RunAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("broken");
     }
 
-    private sealed class CountingJob : IHourlyJob
+    /// <summary>Waits, when asked to, until the test lets it finish: no test here depends on time.</summary>
+    private sealed class CountingJob(bool waits = false) : IHourlyJob
     {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _mayFinish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _runs;
 
-        public TimeSpan Takes { get; init; }
         public int Runs => _runs;
-        public int Finished { get; private set; }
+        public Task Started => _started.Task;
+        public Task Finished => _finished.Task;
         public string Name => "counting";
+
+        public void LetFinish() => _mayFinish.TrySetResult();
 
         public async Task RunAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _runs);
-            await Task.Delay(Takes, cancellationToken);
-            Finished++;
+            _started.TrySetResult();
+            if (waits)
+                await _mayFinish.Task.WaitAsync(cancellationToken);
+            _finished.TrySetResult();
         }
     }
 }
