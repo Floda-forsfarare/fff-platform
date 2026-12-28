@@ -152,4 +152,15 @@ public sealed class PasswordTests(PlatformFixture platform)
         app.Clock.Now = new(2028, 1, 1, 12, 0, 0, TimeSpan.Zero);
         Assert.Equal("wrong_password", await CodeOfAsync(await PasswordLoginAsync(Browser(app), Nils, Good)));
     }
+
+    [Fact]
+    public async Task Two_sign_ins_at_once_both_work()
+    {
+        await using var app = await AppAsync();
+        await AddFamilyAsync(app);
+        using var browser = await SignedInAsync(app, Nils);
+        await SetAsync(browser, Good);
+        var answers = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => PasswordLoginAsync(Browser(app), Nils, Good)));
+        Assert.All(answers, answer => Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode));
+    }
 }

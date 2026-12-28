@@ -136,10 +136,10 @@ public static class AccountEndpoints
             .Produces<RecoveryCodesResponse>().Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResponse>(StatusCodes.Status403Forbidden).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
 
-        me.MapPost("/second-factor", async (SecondFactorRequest request, SecondFactor secondFactor, HttpContext context, CancellationToken cancellationToken) =>
+        me.MapPost("/second-factor", async (SecondFactorRequest request, SecondFactor secondFactor, HttpContext context, TimeProvider time, CancellationToken cancellationToken) =>
         {
             var signedIn = context.SignedIn();
-            if (await secondFactor.EnterAsync(signedIn.Account, signedIn.SecondFactor, request.Code, cancellationToken) is { } failure)
+            if (await secondFactor.EnterAsync(signedIn.Account, signedIn.SecondFactor, signedIn.Proof(time.GetUtcNow()), request.Code, cancellationToken) is { } failure)
                 return failure.ToHttp();
             await Session.RestartAsync(context, signedIn, secondFactorDone: true);
             return Results.NoContent();

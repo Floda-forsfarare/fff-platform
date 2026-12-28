@@ -83,7 +83,8 @@ public static class Session
             context.HttpContext.Features.Set(new CookieAccount(account!.Id));
         var access = isCurrent ? await services.GetRequiredService<AccessRules>().OfAsync(account!.Email!, context.HttpContext.RequestAborted) : null;
         var signedInAt = DateTimeOffset.FromUnixTimeSeconds(long.Parse(principal.FindFirstValue(SignedInAt)!, CultureInfo.InvariantCulture));
-        if (access is null || services.GetRequiredService<TimeProvider>().GetUtcNow() - signedInAt > access.SessionLength)
+        var isKnown = Enum.TryParse<SignInMethod>(principal.FindFirstValue(SignedInBy), out var by);
+        if (access is null || !isKnown || services.GetRequiredService<TimeProvider>().GetUtcNow() - signedInAt > access.SessionLength)
         {
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -92,7 +93,7 @@ public static class Session
         var secondFactor = access.Role is not Role.Board ? SecondFactorState.NotNeeded
             : !account!.TwoFactorEnabled ? SecondFactorState.SetUp
             : principal.HasClaim(SecondFactorDone, "true") ? SecondFactorState.Done : SecondFactorState.EnterCode;
-        var signedIn = new SignedIn(account!, access, secondFactor, signedInAt, Enum.Parse<SignInMethod>(principal.FindFirstValue(SignedInBy)!));
+        var signedIn = new SignedIn(account!, access, secondFactor, signedInAt, by);
         context.HttpContext.Features.Set(signedIn);
         context.ReplacePrincipal(PrincipalOf([.. principal.Claims, new(ClaimTypes.Role, signedIn.Role.ToString())]));
     }

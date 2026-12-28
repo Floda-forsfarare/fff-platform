@@ -194,6 +194,28 @@ public sealed class SecondFactorTests(PlatformFixture platform)
         Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(second, code)).StatusCode);
         using var third = await SignedInAsync(app, Board);
         Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(third, code)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(third, $"0{code}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_last_recovery_code_is_spent_only_where_the_app_can_be_replaced()
+    {
+        await using var app = await AppAsync();
+        using var first = await SignedInAsync(app, Board);
+        var (_, codes) = await SetUpAsync(first);
+        foreach (var code in codes[1..])
+        {
+            using var browser = await SignedInAsync(app, Board);
+            Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, code)).StatusCode);
+            app.Clock.Now += TimeSpan.FromHours(1);
+        }
+
+        using var old = await SignedInAsync(app, Board);
+        app.Clock.Now += TimeSpan.FromMinutes(11);
+        Assert.Equal(HttpStatusCode.Forbidden, (await EnterAsync(old, codes[0])).StatusCode);
+        using var fresh = await SignedInAsync(app, Board);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(fresh, codes[0])).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await StartAsync(fresh)).StatusCode);
     }
 
     [Theory]

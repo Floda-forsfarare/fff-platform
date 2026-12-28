@@ -76,7 +76,7 @@ public sealed class SecondFactor(PlatformDbContext db, UserManager<Account> acco
     }
 
     /// <summary>A code from the app, or one of the recovery codes, which works once.</summary>
-    public async Task<Failure?> EnterAsync(Account account, SecondFactorState state, string? code, CancellationToken cancellationToken)
+    public async Task<Failure?> EnterAsync(Account account, SecondFactorState state, ShownProof proof, string? code, CancellationToken cancellationToken)
     {
         if (state is not SecondFactorState.EnterCode)
             return NotNow;
@@ -85,8 +85,12 @@ public sealed class SecondFactor(PlatformDbContext db, UserManager<Account> acco
             telemetry.Login("second_factor_locked");
             return TooMany;
         }
-        if (string.IsNullOrWhiteSpace(code) || (!await IsRightAsync(account, code, cancellationToken)
-            && !(await accounts.RedeemTwoFactorRecoveryCodeAsync(account, code.Trim().ToUpperInvariant())).Succeeded))
+        var isAppCode = await IsRightAsync(account, code, cancellationToken);
+        // The last recovery code is spent only where the lost app can be replaced, or there would be no way back.
+        if (!isAppCode && !proof.IsFresh && await accounts.CountRecoveryCodesAsync(account) == 1)
+            return ShownProof.SignInAgain;
+        if (!isAppCode && (string.IsNullOrWhiteSpace(code)
+            || !(await accounts.RedeemTwoFactorRecoveryCodeAsync(account, code.Trim().ToUpperInvariant())).Succeeded))
         {
             telemetry.Login("wrong_second_factor");
             return WrongCode;
@@ -101,7 +105,8 @@ public sealed class SecondFactor(PlatformDbContext db, UserManager<Account> acco
     private async Task<bool> IsRightAsync(Account account, string? code, CancellationToken cancellationToken)
     {
         var digits = string.Concat((code ?? "").Where(char.IsAsciiDigit));
-        return await accounts.VerifyTwoFactorTokenAsync(account, TokenOptions.DefaultAuthenticatorProvider, digits)
+        // Exactly six: Identity reads a number, so "0123456" would be "123456" once more.
+        return digits.Length == 6 && await accounts.VerifyTwoFactorTokenAsync(account, TokenOptions.DefaultAuthenticatorProvider, digits)
             && await limits.UseUpAppCodeAsync(account, digits, cancellationToken);
     }
 }

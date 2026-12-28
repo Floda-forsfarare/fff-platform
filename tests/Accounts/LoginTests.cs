@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -9,12 +11,15 @@ using Fff.Platform.Mail.Core;
 using Fff.Platform.Mail.Infrastructure;
 using Fff.Platform.Membership.Core;
 using Fff.Platform.Shared;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Fff.Platform.Tests.Accounts;
 
@@ -270,6 +275,23 @@ public sealed partial class LoginTests(PlatformFixture platform)
         await browser.PostAsync("/api/logout", null, Cancel);
         await AddFamilyAsync(app, season: 2028);
         Assert.Equal(HttpStatusCode.Unauthorized, await MeStatusAsync(copy));
+    }
+
+    [Fact]
+    public async Task A_cookie_from_an_older_version_is_refused_and_not_a_fault()
+    {
+        await using var app = await AppAsync();
+        using var _ = await SignedInAsync(app, Board);
+        var account = await app.InDbAsync(db => db.Set<Account>().SingleAsync(Cancel));
+        const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new(ClaimTypes.NameIdentifier, account.Id.ToString()), new("stamp", account.SecurityStamp!),
+                new("signed_in_at", app.Clock.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
+            ], scheme)), scheme);
+        using var browser = Browser(app);
+        browser.DefaultRequestHeaders.Add("Cookie", $"__Host-session={app.Service<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme).TicketDataFormat.Protect(ticket)}");
+        Assert.Equal(HttpStatusCode.Unauthorized, await MeStatusAsync(browser));
     }
 
     [Fact]

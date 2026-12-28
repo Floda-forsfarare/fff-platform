@@ -2,11 +2,12 @@ using System.Security.Cryptography;
 using System.Text;
 using Fff.Platform.Shared;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace Fff.Platform.Accounts.Core;
 
 /// <summary>Signs in with a mailed code, which the first time makes the account, or with a password.</summary>
-public sealed class SignIn(UserManager<Account> accounts, AccessRules access, LoginCodes codes, AttemptLimits limits, TimeProvider time, AccountsTelemetry telemetry)
+public sealed class SignIn(PlatformDbContext db, UserManager<Account> accounts, AccessRules access, LoginCodes codes, AttemptLimits limits, TimeProvider time, AccountsTelemetry telemetry)
 {
     private static readonly Failure WrongCode = new(FailureKind.Invalid, "wrong_code", "Koden stämmer inte eller har gått ut. Prova igen, eller be om en ny kod.");
 
@@ -26,7 +27,7 @@ public sealed class SignIn(UserManager<Account> accounts, AccessRules access, Lo
             telemetry.Login("wrong_code");
             return WrongCode;
         }
-        return await FinishAsync(await accounts.FindByEmailAsync(email.Address), email, WrongCode);
+        return await FinishAsync(await accounts.FindByEmailAsync(email.Address), email, WrongCode, cancellationToken);
     }
 
     public async Task<Result<Account>> WithPasswordAsync(string? address, string? password, CancellationToken cancellationToken)
@@ -43,10 +44,10 @@ public sealed class SignIn(UserManager<Account> accounts, AccessRules access, Lo
             return WrongPassword;
         }
         await limits.ClearPasswordAsync(account!, cancellationToken);
-        return await FinishAsync(account, email, WrongPassword);
+        return await FinishAsync(account, email, WrongPassword, cancellationToken);
     }
 
-    private async Task<Result<Account>> FinishAsync(Account? existing, Email email, Failure refusal)
+    private async Task<Result<Account>> FinishAsync(Account? existing, Email email, Failure refusal, CancellationToken cancellationToken)
     {
         // Identity takes some letters as the same, such as "s" and "ſ". Only the very address was shown.
         if (existing is not null && existing.Email != email.Address)
@@ -54,9 +55,18 @@ public sealed class SignIn(UserManager<Account> accounts, AccessRules access, Lo
             telemetry.Login("lookalike_address");
             return refusal;
         }
+        var now = time.GetUtcNow();
         var account = existing ?? Account.New(email.Address);
-        account.LastSignInAt = time.GetUtcNow();
-        (existing is null ? await accounts.CreateAsync(account) : await accounts.UpdateAsync(account)).ThrowIfFailed();
+        if (existing is null)
+        {
+            account.LastSignInAt = now;
+            (await accounts.CreateAsync(account)).ThrowIfFailed();
+        }
+        else
+        {
+            // One statement, so that two sign-ins at once, as from a double click, both work.
+            await db.Set<Account>().Where(a => a.Id == account.Id).ExecuteUpdateAsync(set => set.SetProperty(a => a.LastSignInAt, now), cancellationToken);
+        }
         telemetry.Login("signed_in");
         return account;
     }
