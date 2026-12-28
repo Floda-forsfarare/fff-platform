@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Fff.Platform.ClubhouseKeys.Infrastructure;
 using Fff.Platform.Mail.Core;
 using Fff.Platform.Mail.Infrastructure;
 using Fff.Platform.Membership;
@@ -187,6 +188,9 @@ public sealed class SignupTests(PlatformFixture platform)
         Assert.Equal(["Nej", "", "nils@example.com", ""], [rows[2][14], rows[2][15], rows[2][16], rows[2][17]]);
         Assert.DoesNotContain(rows.SelectMany(row => row), cell => cell.ToString()!.Contains("2393"));
 
+        // One each for those with an address; the child without one shares.
+        Assert.Equal(["maja@example.com", "nils@example.com"], app.Service<FakeDoorSystem>().Keys.Select(key => key.Address).Order());
+
         var (to, mail, _) = Assert.Single(app.Service<FakeMailer>().Mails);
         Assert.Equal(("nils@example.com", "Kvitto: medlemskap i Floda Forsfarare 2027"), (to, mail.Subject));
         Assert.Contains("Summa: 1800 kr", mail.Text);
@@ -207,6 +211,7 @@ public sealed class SignupTests(PlatformFixture platform)
         Assert.Equal(1, await app.InDbAsync(db => db.Set<Payment>().CountAsync(Cancel)));
         Assert.Single(app.Service<FakeMailer>().Mails);
         Assert.Equal(3, app.Service<FakeMembershipServices>().Rows.Count);
+        Assert.Equal(2, app.Service<FakeDoorSystem>().Keys.Count);
     }
 
     [Fact]
@@ -228,6 +233,7 @@ public sealed class SignupTests(PlatformFixture platform)
         Assert.Equal(HttpStatusCode.BadRequest, (await WebhookAsync(app, "cs_1", household.Id, 1800, "forged")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await WebhookAsync(app, "cs_1", Guid.NewGuid(), 1800)).StatusCode);
         Assert.Null(Assert.Single(await HouseholdsAsync(app)).PaidAt);
+        Assert.Empty(app.Service<FakeDoorSystem>().Keys);
         Assert.Equal(0, await app.InDbAsync(db => db.Set<Payment>().CountAsync(Cancel)));
     }
 

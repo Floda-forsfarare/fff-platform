@@ -1,3 +1,4 @@
+using Fff.Platform.ClubhouseKeys;
 using Fff.Platform.FaultReports;
 using Fff.Platform.Mail;
 using Fff.Platform.Membership;
@@ -19,6 +20,7 @@ builder.AddHourlyJobs();
 builder.AddMail();
 builder.AddFaultReports();
 builder.AddMembership();
+builder.AddClubhouseKeys();
 
 var app = builder.Build();
 
