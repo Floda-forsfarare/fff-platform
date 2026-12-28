@@ -313,6 +313,8 @@ public sealed class SignupTests(PlatformFixture platform)
         Assert.Contains("line_items[1][price_data][unit_amount]=80000", form);
         Assert.Contains("line_items[2][price_data][unit_amount]=40000", form);
         Assert.DoesNotContain("line_items[3]", form);
+        Assert.Contains("allowed_payment_method_types[0]=card", form);
+        Assert.DoesNotContain("allowed_payment_method_types[1]", form);
         Assert.DoesNotContain("2393", form);
     }
 

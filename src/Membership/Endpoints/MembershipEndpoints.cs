@@ -66,7 +66,8 @@ public static class MembershipEndpoints
             if (paymentEvent is PaidCheckout paid)
                 await recordPayment.RunAsync(paid, cancellationToken);
             return Results.Ok();
-        }).Produces(StatusCodes.Status200OK).Produces(StatusCodes.Status400BadRequest);
+        }).Produces(StatusCodes.Status200OK).Produces(StatusCodes.Status400BadRequest)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes));
     }
 
     private static OfferResponse OfferOf(Shop shop)

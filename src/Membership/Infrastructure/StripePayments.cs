@@ -20,6 +20,8 @@ public sealed class StripePayments(HttpClient http, IOptions<StripeOptions> opti
         var session = await new SessionService(client).CreateAsync(new SessionCreateOptions
         {
             Mode = "payment",
+            // Said here, or Checkout offers whatever the account has switched on.
+            AllowedPaymentMethodTypes = ["card"],
             SuccessUrl = options.Value.SuccessUrl,
             CancelUrl = options.Value.CancelUrl,
             CustomerEmail = household.PrimaryEmail.Address,

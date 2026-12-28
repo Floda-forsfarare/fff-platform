@@ -15,7 +15,8 @@ public sealed class MembershipJob(PlatformDbContext db, ISignupSheet sheet, Time
         var now = time.GetUtcNow();
         var abandoned = now - Household.KeepUnpaid;
         // The privacy policy: the people go once they have not been members for a whole calendar year,
-        // what was paid stays for seven years, as the bookkeeping law requires.
+        // what was paid stays for seven years, as the bookkeeping law requires. Its lines name those who
+        // had gym access or a competition licence.
         var lastKeptSeason = SwedishTime.Date(now).Year - 1;
         var lastKeptPaymentSeason = SwedishTime.Date(now).Year - 7;
         await db.Set<Household>()

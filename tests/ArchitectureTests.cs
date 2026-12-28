@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,6 +17,18 @@ public sealed partial class ArchitectureTests(PlatformFixture platform)
         var endpoints = app.Services.GetRequiredService<EndpointDataSource>().Endpoints;
         Assert.NotEmpty(endpoints);
         Assert.DoesNotContain(endpoints, e => e.Metadata.GetMetadata<IAllowAnonymous>() is null && e.Metadata.GetMetadata<IAuthorizeData>() is null);
+    }
+
+    /// <summary>The server's own limit is 30 MB, which anyone could then make it hold in memory.</summary>
+    [Fact]
+    public async Task Every_endpoint_that_reads_a_body_limits_its_size()
+    {
+        await using var app = await platform.AppAsync();
+        var unlimited = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true && e.Metadata.GetMetadata<IRequestSizeLimitMetadata>() is null)
+            .Select(e => e.RoutePattern.RawText);
+        // The hourly job reads no body.
+        Assert.Equal(["/api/jobs/hourly"], unlimited);
     }
 
     [Fact]

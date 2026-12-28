@@ -27,7 +27,8 @@ version. Written on 2026-12-25 from its code, comments, tests and migrations. It
 - **Change:** Personnummer are deleted once the member is registered in IdrottsArenan.
 - **Change:** The people in a signup are deleted after a whole calendar year without membership, as the
   site's privacy policy promises. What was paid (the signup's fee lines and total, and its payments) is
-  kept for seven years, as the bookkeeping law requires. The board clears its own spreadsheet.
+  kept for seven years, as the bookkeeping law requires. The fee lines name those with gym access or a
+  competition licence, and those names stay with them. The board clears its own spreadsheet.
 - **Keep:** Until then they are sealed with AES-256-GCM, with the person's id as authenticated
   context, so a value copied to another row does not open. A version prefix allows a new key.
 - **Keep:** Twelve digits only, since ten do not give the century. Checksum and date are verified, and
