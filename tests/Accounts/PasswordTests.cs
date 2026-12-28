@@ -100,6 +100,18 @@ public sealed class PasswordTests(PlatformFixture platform)
     }
 
     [Fact]
+    public async Task A_try_is_counted_for_any_address_so_the_time_does_not_tell_them_apart()
+    {
+        await using var app = await AppAsync();
+        await AddFamilyAsync(app);
+        using var nils = await SignedInAsync(app, Nils);
+        await PasswordLoginAsync(Browser(app), Nils, Good);
+        await PasswordLoginAsync(Browser(app), "stranger@example.com", Good);
+        await PasswordLoginAsync(Browser(app), "stranger@example.com", Good);
+        Assert.Equal([1, 2], await app.InDbAsync(db => db.Set<AttemptCount>().Select(count => count.Attempts).Order().ToListAsync(Cancel)));
+    }
+
+    [Fact]
     public async Task An_account_takes_ten_wrong_passwords_and_a_mailed_code_still_works()
     {
         await using var app = await AppAsync();

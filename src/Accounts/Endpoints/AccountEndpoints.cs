@@ -118,15 +118,15 @@ public static class AccountEndpoints
             var result = await secondFactor.StartAsync(signedIn.Account, signedIn.SecondFactor, time.GetUtcNow() - signedIn.At);
             if (result is not AuthenticatorSetup setup)
                 return result is Failure failure ? failure.ToHttp() : throw new InvalidOperationException("Unknown result");
-            await Session.StartAsync(context, signedIn.Account, signedIn.At);
+            await Session.StartAsync(context, signedIn.Account, signedIn.At, signedIn.SecondFactor is SecondFactorState.Done);
             return Results.Ok(new AuthenticatorResponse(setup.Key, setup.Uri));
         })
             .Produces<AuthenticatorResponse>().Produces<ErrorResponse>(StatusCodes.Status401Unauthorized).Produces<ErrorResponse>(StatusCodes.Status403Forbidden);
 
-        me.MapPost("/authenticator/confirm", async (SecondFactorRequest request, SecondFactor secondFactor, HttpContext context, CancellationToken cancellationToken) =>
+        me.MapPost("/authenticator/confirm", async (SecondFactorRequest request, SecondFactor secondFactor, HttpContext context, TimeProvider time, CancellationToken cancellationToken) =>
         {
             var signedIn = context.SignedIn();
-            var result = await secondFactor.ConfirmAsync(signedIn.Account, signedIn.SecondFactor, request.Code, cancellationToken);
+            var result = await secondFactor.ConfirmAsync(signedIn.Account, signedIn.SecondFactor, time.GetUtcNow() - signedIn.At, request.Code, cancellationToken);
             if (result is not RecoveryCodes codes)
                 return result is Failure failure ? failure.ToHttp() : throw new InvalidOperationException("Unknown result");
             await Session.StartAsync(context, signedIn.Account, signedIn.At, secondFactorDone: true);

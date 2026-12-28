@@ -124,6 +124,31 @@ public sealed class SecondFactorTests(PlatformFixture platform)
     }
 
     [Fact]
+    public async Task An_abandoned_change_of_app_does_not_open_a_new_first_setup()
+    {
+        await using var app = await AppAsync();
+        using var owner = await SignedInAsync(app, Board);
+        await SetUpAsync(owner);
+        Assert.Equal(HttpStatusCode.OK, (await StartAsync(owner)).StatusCode);
+
+        using var browser = await SignedInAsync(app, Board);
+        Assert.Equal(("member", "enter_code"), await StateAsync(browser));
+        Assert.Equal(HttpStatusCode.Forbidden, (await StartAsync(browser)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_first_setup_needs_a_recent_sign_in()
+    {
+        await using var app = await AppAsync();
+        using var browser = await SignedInAsync(app, Board);
+        var key = (await (await StartAsync(browser)).Content.ReadFromJsonAsync<JsonElement>(Cancel)).GetProperty("key").GetString()!;
+        app.Clock.Now += TimeSpan.FromMinutes(11);
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = AppCode(key) }, Cancel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await StartAsync(browser)).StatusCode);
+        Assert.Equal(("member", "set_up"), await StateAsync(browser));
+    }
+
+    [Fact]
     public async Task A_member_has_no_second_factor()
     {
         await using var app = await AppAsync();

@@ -40,19 +40,21 @@ public sealed class SecondFactor(UserManager<Account> accounts, AttemptLimits li
     {
         if (state is not (SecondFactorState.SetUp or SecondFactorState.Done))
             return NotNow;
-        if (state is SecondFactorState.Done && sinceSignIn > SetPassword.RecentSignIn)
+        if (sinceSignIn > SetPassword.RecentSignIn)
             return SetPassword.SignInAgain;
-        account.TwoFactorEnabled = false;
+        // TwoFactorEnabled is left as it is: an abandoned change must not open a new first setup.
         (await accounts.ResetAuthenticatorKeyAsync(account)).ThrowIfFailed();
         var key = (await accounts.GetAuthenticatorKeyAsync(account))!;
         return new AuthenticatorSetup(key, $"otpauth://totp/{Uri.EscapeDataString(App)}:{Uri.EscapeDataString(account.Email!)}?secret={key}&issuer={Uri.EscapeDataString(App)}&digits=6");
     }
 
     /// <summary>Shows that the app works, and gives codes for the day it is lost.</summary>
-    public async Task<Result<RecoveryCodes>> ConfirmAsync(Account account, SecondFactorState state, string? code, CancellationToken cancellationToken)
+    public async Task<Result<RecoveryCodes>> ConfirmAsync(Account account, SecondFactorState state, TimeSpan sinceSignIn, string? code, CancellationToken cancellationToken)
     {
-        if (state is not SecondFactorState.SetUp)
+        if (state is not (SecondFactorState.SetUp or SecondFactorState.Done))
             return NotNow;
+        if (sinceSignIn > SetPassword.RecentSignIn)
+            return SetPassword.SignInAgain;
         if (!await limits.TakeSecondFactorAsync(account, cancellationToken))
             return TooMany;
         if (!await IsRightAsync(account, code))

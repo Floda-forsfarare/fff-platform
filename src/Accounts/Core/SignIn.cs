@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Fff.Platform.Shared;
 using Microsoft.AspNetCore.Identity;
 
@@ -31,7 +33,9 @@ public sealed class SignIn(UserManager<Account> accounts, AccessRules access, Lo
     {
         var email = Email.Parse(address?.ToLowerInvariant());
         var account = email is null ? null : await accounts.FindByEmailAsync(email.Address);
-        var mayTry = account?.PasswordHash is not null && await limits.TakePasswordAsync(account, cancellationToken);
+        // Counted for every address, with an account or not: the count is a write, and its time must not tell them apart.
+        var counted = email is null ? null : account ?? new Account { Id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(email.Address)).AsSpan(0, 16)) };
+        var mayTry = counted is not null && await limits.TakePasswordAsync(counted, cancellationToken) && account?.PasswordHash is not null;
         var isRight = accounts.PasswordHasher.VerifyHashedPassword(account ?? new Account(), mayTry ? account!.PasswordHash! : OtherHash, password ?? "") is not PasswordVerificationResult.Failed;
         if (!mayTry || !isRight || await access.OfAsync(email!.Address, cancellationToken) is null)
         {
