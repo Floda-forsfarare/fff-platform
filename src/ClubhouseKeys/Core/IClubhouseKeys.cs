@@ -26,12 +26,14 @@ public sealed class ClubhouseKeyOrders(PlatformDbContext db, IServiceScopeFactor
     public async Task OrderAsync(IEnumerable<string> addresses, int season, string reference, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
+        // A finished one is due again: it may have been removed in Parakey, which is asked before a key is made.
         // In a fixed order, so that two signups with the same addresses do not wait for each other.
         foreach (var address in addresses.Select(address => address.ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal))
             await db.Database.ExecuteSqlAsync($"""
                 insert into clubhouse_key (id, address, season, reference, ordered_at, attempts, next_attempt_at)
                 values ({Guid.NewGuid()}, {address}, {season}, {reference}, {now}, 0, {now})
-                on conflict (address, season) do nothing
+                on conflict (address, season) do update set parakey_id = null, attempts = 0, alerted_at = null, next_attempt_at = excluded.next_attempt_at
+                where clubhouse_key.parakey_id is not null
                 """, cancellationToken);
     }
 

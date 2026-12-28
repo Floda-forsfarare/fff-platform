@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -7,6 +8,7 @@ using Fff.Platform.ClubhouseKeys.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Fff.Platform.Tests.ClubhouseKeys;
@@ -73,6 +75,37 @@ public sealed class ClubhouseKeyTests(PlatformFixture platform)
         await app.RunHourlyJobsAsync();
         Assert.NotNull((await KeysAsync(app))[0].ParakeyId);
         Assert.Single(door.Keys);
+    }
+
+    [Fact]
+    public async Task The_alert_says_that_the_job_keeps_trying_and_to_make_no_key_by_hand()
+    {
+        var log = new LogLines();
+        await using var app = await platform.AppAsync(host => host.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(log)));
+        app.Service<FakeDoorSystem>().Failures = 3;
+        await OrderAsync(app, 2027, "nils@example.com");
+        await CreateDueAsync(app);
+        app.Clock.Now += TimeSpan.FromHours(1);
+        await app.RunHourlyJobsAsync();
+
+        var alert = Assert.Single(log.Lines, line => line.Contains("may not have been created"));
+        Assert.Contains("keeps trying every hour", alert);
+        Assert.Contains("make no key by hand", alert);
+    }
+
+    [Fact]
+    public async Task A_key_ordered_again_is_made_again_if_it_was_removed_in_Parakey()
+    {
+        await using var app = await platform.AppAsync();
+        var door = app.Service<FakeDoorSystem>();
+        await OrderAsync(app, 2027, "nils@example.com");
+        await CreateDueAsync(app);
+        door.Keys.Clear();
+        await OrderAsync(app, 2027, "nils@example.com");
+        await CreateDueAsync(app);
+
+        Assert.Equal(NilsTag, Assert.Single(door.Keys).Tag);
+        Assert.NotNull(Assert.Single(await KeysAsync(app)).ParakeyId);
     }
 
     [Fact]
@@ -173,6 +206,17 @@ public sealed class ClubhouseKeyTests(PlatformFixture platform)
         await using var app = await platform.AppAsync();
         await OrderAsync(app, season, "nils@example.com");
         return Assert.Single(await KeysAsync(app));
+    }
+
+    private sealed class LogLines : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Lines { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Lines.Enqueue(formatter(state, exception));
+        public void Dispose() { }
     }
 
     private static HttpClient Http(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) => new(new StubHandler(answer)) { BaseAddress = new("https://api.parakey.co/") };

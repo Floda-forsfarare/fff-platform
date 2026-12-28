@@ -37,7 +37,7 @@ public sealed partial class ClubhouseKeysTelemetry(ILogger<ClubhouseKeysTelemetr
     [LoggerMessage(Level = LogLevel.Warning, Message = "A clubhouse key for signup {Reference} failed at attempt {Attempts} and is tried again")]
     private partial void LogFailed(string reference, int attempts, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "A clubhouse key for signup {Reference} may not have been created after {Attempts} attempts: look in Parakey")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "A clubhouse key for signup {Reference} may not have been created after {Attempts} attempts: look in Parakey, but make no key by hand, since the hourly job keeps trying every hour")]
     private partial void LogNeedsPerson(string reference, int attempts, Exception exception);
 }
 
