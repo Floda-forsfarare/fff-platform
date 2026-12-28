@@ -137,6 +137,23 @@ public sealed class SecondFactorTests(PlatformFixture platform)
     }
 
     [Fact]
+    public async Task The_old_app_works_until_the_new_one_is_confirmed()
+    {
+        await using var app = await AppAsync();
+        using var owner = await SignedInAsync(app, Board);
+        var (old, _) = await SetUpAsync(owner);
+        var key = (await (await StartAsync(owner)).Content.ReadFromJsonAsync<JsonElement>(Cancel)).GetProperty("key").GetString()!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = "12" }, Cancel)).StatusCode);
+
+        using var browser = await SignedInAsync(app, Board);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(browser, AppCode(old))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.PostAsJsonAsync("/api/me/authenticator/confirm", new { code = AppCode(key) }, Cancel)).StatusCode);
+        using var next = await SignedInAsync(app, Board);
+        Assert.Equal(HttpStatusCode.BadRequest, (await EnterAsync(next, AppCode(old))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await EnterAsync(next, AppCode(key))).StatusCode);
+    }
+
+    [Fact]
     public async Task The_first_setup_needs_a_recent_sign_in()
     {
         await using var app = await AppAsync();
