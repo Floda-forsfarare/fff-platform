@@ -216,10 +216,12 @@ public sealed class FaultReportTests(PlatformFixture platform)
         await new GoogleSheets(service).AppendAsync("sheet", "tab", [["cell"]], Cancel);
     }
 
-    [Fact]
-    public async Task An_address_for_reports_that_cannot_be_mailed_stops_the_start()
+    [Theory]
+    [InlineData("info@localhost")]
+    [InlineData(null)]
+    public async Task An_address_for_reports_that_cannot_be_mailed_stops_the_start(string? address)
     {
-        await using var app = await platform.AppAsync(host => host.UseSetting("FaultReports:NotifyEmail", "info@localhost"));
+        await using var app = await platform.AppAsync(host => host.UseSetting("FaultReports:NotifyEmail", address ?? $"{new string('a', 250)}@example.com"));
         Assert.Contains("NotifyEmail", Assert.ThrowsAny<Exception>(() => app.CreateClient()).ToString());
     }
 

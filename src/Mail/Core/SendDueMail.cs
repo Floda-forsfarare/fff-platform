@@ -46,10 +46,17 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
                     foreach (var waiting in due.Skip(i))
                         waiting.Wait(Masking.Mask(paused.Reason), paused.Until);
                     telemetry.Paused(paused);
-                    await db.SaveChangesAsync(cancellationToken);
+                    await db.SaveChangesAsync(CancellationToken.None);
                     return;
             }
-            await db.SaveChangesAsync(cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                foreach (var waiting in due.Skip(i + 1))
+                    waiting.Wait("The pass was cut short", now);
+            }
+            // Not the pass's token: what was sent, and what was not, must be written down.
+            await db.SaveChangesAsync(CancellationToken.None);
+            cancellationToken.ThrowIfCancellationRequested();
         }
     }
 
@@ -74,7 +81,7 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
         {
             return await mailer.SendAsync(mail.To, rendered, $"outbox_mail/{mail.Id}", cancellationToken);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception)
         {
             return new TryLater(exception.Message);
         }

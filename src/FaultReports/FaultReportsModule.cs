@@ -10,7 +10,7 @@ namespace Fff.Platform.FaultReports;
 public sealed class FaultReportOptions
 {
     /// <summary>Who is told of a new report.</summary>
-    [Required, RegularExpression(Email.Pattern)] public string NotifyEmail { get; init; } = "";
+    [Required, RegularExpression(Email.Pattern), MaxLength(Email.MaxLength)] public string NotifyEmail { get; init; } = "";
 
     public Email NotifyAddress => Email.Parse(NotifyEmail)!;
 }

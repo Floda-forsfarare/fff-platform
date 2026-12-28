@@ -7,6 +7,8 @@ public sealed partial record Email
 {
     public const string Pattern = @"^[^@\s]+@[^@\s]+\.[^@\s]+$";
 
+    public const int MaxLength = 254;
+
     [GeneratedRegex(Pattern)]
     private static partial Regex Shape();
 
@@ -15,7 +17,7 @@ public sealed partial record Email
     public string Address { get; }
 
     public static Email? Parse(string? text) =>
-        text?.Trim() is { Length: > 0 and <= 254 } address && Shape().IsMatch(address) ? new Email(address) : null;
+        text?.Trim() is { Length: > 0 and <= MaxLength } address && Shape().IsMatch(address) ? new Email(address) : null;
 
     public override string ToString() => "[email]";
 }

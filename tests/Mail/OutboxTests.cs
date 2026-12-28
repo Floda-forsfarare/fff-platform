@@ -6,6 +6,7 @@ using Fff.Platform.Mail;
 using Fff.Platform.Mail.Core;
 using Fff.Platform.Mail.Infrastructure;
 using Fff.Platform.Shared;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -49,9 +50,40 @@ public sealed class OutboxTests(PlatformFixture platform)
     {
         await using var app = await platform.AppAsync();
         await QueueAsync(app, 15);
-        await Task.WhenAll(app.RunHourlyJobsAsync(), app.RunHourlyJobsAsync(), app.RunHourlyJobsAsync());
+        // Not through the hourly job, whose lease would keep the passes apart.
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => PassAsync(app, Cancel)));
         Assert.Equal(15, app.Service<FakeMailer>().Mails.Count);
         Assert.Equal(15, app.Service<FakeMailer>().Mails.Select(m => m.Key).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_pass_cut_short_costs_only_the_mail_in_flight_an_attempt()
+    {
+        using var deadline = new CancellationTokenSource();
+        await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services => services.AddSingleton<IMailer>(new CutShortMailer(deadline))));
+        await QueueAsync(app, 3);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PassAsync(app, deadline.Token));
+
+        var mails = await app.InDbAsync(db => db.Set<OutboxMail>().ToListAsync(Cancel));
+        Assert.All(mails, mail => Assert.Equal(MailStatus.Pending, mail.Status));
+        Assert.Equal([0, 0, 1], mails.Select(mail => mail.Attempts).Order());
+    }
+
+    private static async Task PassAsync(TestApp app, CancellationToken cancellationToken)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<SendDueMail>().RunAsync(cancellationToken);
+    }
+
+    /// <summary>The time is up while the provider has the mail.</summary>
+    private sealed class CutShortMailer(CancellationTokenSource deadline) : IMailer
+    {
+        public async Task<SendOutcome> SendAsync(string to, RenderedMail mail, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            await deadline.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            return new Sent();
+        }
     }
 
     [Fact]

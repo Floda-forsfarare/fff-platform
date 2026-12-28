@@ -36,7 +36,7 @@ public sealed class OutboxMail
     public void TryAgain(string reason, DateTimeOffset now) => (Status, LastError, NextAttemptAt) =
         (MailStatus.Pending, reason, now + TimeSpan.FromMinutes(Math.Min(360, Math.Pow(2, Attempts - 1))));
 
-    /// <summary>Sending is paused, which costs the mail no attempt.</summary>
+    /// <summary>It was never handed to the provider, which costs the mail no attempt.</summary>
     public void Wait(string reason, DateTimeOffset until) => (Status, LastError, NextAttemptAt, Attempts) =
         (MailStatus.Pending, reason, until, Attempts - 1);
 }
