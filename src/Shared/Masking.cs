@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Text.RegularExpressions;
 
 namespace Fff.Platform.Shared;
@@ -23,6 +24,7 @@ public static partial class Masking
     public static object? MaskValue(object? value) => value switch
     {
         null or bool or int or long or double or float or short or byte => value,
+        IEnumerable items and not string => Mask(string.Join(", ", items.Cast<object?>())),
         _ => Mask(value.ToString() ?? ""),
     };
 }

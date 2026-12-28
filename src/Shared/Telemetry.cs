@@ -93,6 +93,6 @@ public sealed class MaskedConsoleFormatter(TimeProvider time) : ConsoleFormatter
     public override void Write<TState>(in LogEntry<TState> entry, IExternalScopeProvider? scopes, TextWriter writer)
     {
         var now = time.GetUtcNow();
-        writer.WriteLine(Masking.Mask($"{now:O} {entry.LogLevel} {entry.Category}: {entry.Formatter(entry.State, entry.Exception)} {entry.Exception}").TrimEnd());
+        writer.WriteLine(Masking.Mask($"{now:O} {entry.LogLevel} {entry.Category}: {entry.Formatter(entry.State, entry.Exception)} {entry.Exception}").TrimEnd().ReplaceLineEndings(" | "));
     }
 }

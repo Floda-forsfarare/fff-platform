@@ -26,6 +26,9 @@ public sealed class TelemetryTests(PlatformFixture platform)
     public void Personal_data_is_masked_and_the_rest_is_left(string text, string expected) => Assert.Equal(expected, Masking.Mask(text));
 
     [Fact]
+    public void A_list_is_exported_as_its_masked_items() => Assert.Equal("a, [email]", Masking.MaskValue(new[] { "a", Email }));
+
+    [Fact]
     public async Task The_application_exports_no_personal_data_in_logs()
     {
         var exported = new ConcurrentQueue<string>();
@@ -97,10 +100,11 @@ public sealed class TelemetryTests(PlatformFixture platform)
     public void The_console_is_masked_too()
     {
         using var writer = new StringWriter();
-        var entry = new LogEntry<string>(LogLevel.Error, "test", default, $"pnr {Pnr}", new InvalidOperationException(Email), (state, _) => state);
+        var entry = new LogEntry<string>(LogLevel.Error, "test", default, $"pnr {Pnr}", new InvalidOperationException($"first\nsecond {Email}"), (state, _) => state);
         new MaskedConsoleFormatter(TimeProvider.System).Write(entry, null, writer);
         Assert.Contains("pnr [personnummer]", writer.ToString());
         Assert.DoesNotContain(Email, writer.ToString());
+        Assert.Single(writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }
 
     private sealed class Capture<T>(Action<T> onEnd) : BaseProcessor<T>
