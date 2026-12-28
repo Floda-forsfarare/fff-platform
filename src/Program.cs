@@ -12,7 +12,6 @@ if (string.IsNullOrWhiteSpace(database))
 builder.AddTelemetry();
 builder.Services.AddDbContext<PlatformDbContext>(options => options.UseNpgsql(database));
 builder.Services.AddOpenApi();
-builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(json => json.SerializerOptions.TypeInfoResolverChain.Insert(0, SharedJson.Default));
 builder.AddPublicForms();
 builder.AddHourlyJobs();
@@ -29,11 +28,7 @@ if (args is ["migrate"])
     return;
 }
 
-app.UseExceptionHandler(new ExceptionHandlerOptions
-{
-    // A request the server could not read is the sender's fault, not ours.
-    StatusCodeSelector = exception => exception is BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError,
-});
+app.UseErrors();
 app.UseCors();
 app.UseRateLimiter();
 app.MapOpenApi().AllowAnonymous();

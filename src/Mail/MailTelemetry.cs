@@ -28,6 +28,9 @@ public sealed partial class MailTelemetry(ILogger<MailTelemetry> logger, IMeterF
     [LoggerMessage(Level = LogLevel.Warning, Message = "The day's budget of {Budget} mails is used")]
     public partial void BudgetUsed(int budget);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sending due mail took too long for a visitor to wait; the hourly job sends the rest")]
+    public partial void CutShort();
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Sending due mail failed; the hourly job tries again")]
     public partial void SendingFailed(Exception exception);
 

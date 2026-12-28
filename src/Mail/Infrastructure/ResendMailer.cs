@@ -59,7 +59,10 @@ public sealed class ResendMailer(HttpClient http, IOptions<ResendOptions> resend
     }
 }
 
-internal sealed record ResendMail(string From, string[] To, string Subject, string Text, string Html, string ReplyTo);
+internal sealed record ResendMail(string From, string[] To, string Subject, string Text, string Html, string ReplyTo)
+{
+    public override string ToString() => nameof(ResendMail);
+}
 
 internal sealed record ResendError(string? Name);
 

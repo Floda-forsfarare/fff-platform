@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Fff.Platform.Migrations;
 
 [DbContext(typeof(PlatformDbContext))]
-[Migration("20261228075013_Initial")]
-partial class _20261228075013_Initial
+[Migration("20261228083733_Initial")]
+partial class _20261228083733_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -141,6 +141,21 @@ partial class _20261228075013_Initial
                     .HasFilter("status in ('Pending', 'Sending')");
 
                 b.ToTable("outbox_mail");
+            });
+
+        modelBuilder.Entity("Fff.Platform.Shared.JobLease", b =>
+            {
+                b.Property<string>("Name")
+                    .HasColumnType("text")
+                    .HasColumnName("name");
+
+                b.Property<DateTimeOffset>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.HasKey("Name");
+
+                b.ToTable("job_lease");
             });
 #pragma warning restore 612, 618
     }

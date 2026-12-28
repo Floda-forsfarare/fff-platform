@@ -103,6 +103,16 @@ public sealed class OutboxTests(PlatformFixture platform)
     }
 
     [Fact]
+    public async Task Mail_left_by_a_pass_that_died_does_not_use_up_the_budget()
+    {
+        await using var app = await platform.AppAsync();
+        await QueueAsync(app, SendDueMail.DailyBudget);
+        await app.InDbAsync(db => db.Database.ExecuteSqlAsync($"update outbox_mail set status = 'Sending'", Cancel));
+        await app.RunHourlyJobsAsync();
+        Assert.Equal(20, app.Service<FakeMailer>().Mails.Count);
+    }
+
+    [Fact]
     public async Task Settled_mail_is_deleted_after_thirty_days()
     {
         await using var app = await platform.AppAsync();

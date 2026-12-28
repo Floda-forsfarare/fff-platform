@@ -80,11 +80,14 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
         }
     }
 
-    /// <summary>The provider's day is a UTC day.</summary>
+    /// <summary>
+    /// The provider's day is a UTC day. A mail being sent counts too, but not one whose pass died:
+    /// it is due again, and would otherwise hold its place in the budget for ever.
+    /// </summary>
     private Task<int> UsedTodayAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var midnight = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        return db.Set<OutboxMail>().CountAsync(m => m.Status == MailStatus.Sending || (m.Status == MailStatus.Sent && m.SentAt >= midnight), cancellationToken);
+        return db.Set<OutboxMail>().CountAsync(m => (m.Status == MailStatus.Sending && m.NextAttemptAt > now) || (m.Status == MailStatus.Sent && m.SentAt >= midnight), cancellationToken);
     }
 
     /// <summary>

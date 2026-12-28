@@ -4,11 +4,13 @@ using System.Text.Json;
 using Fff.Platform.FaultReports;
 using Fff.Platform.FaultReports.Core;
 using Fff.Platform.FaultReports.Infrastructure;
+using Fff.Platform.Mail.Core;
 using Fff.Platform.Mail.Infrastructure;
 using Fff.Platform.Shared;
 using Google.Apis.Http;
 using Google.Apis.Services;
 using Google.Apis.Sheets.v4;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -176,6 +178,52 @@ public sealed class FaultReportTests(PlatformFixture platform)
     }
 
     [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task A_mail_that_could_not_go_with_the_report_goes_later(bool paused, int attempts)
+    {
+        await using var app = await platform.AppAsync();
+        var mailer = app.Service<FakeMailer>();
+        mailer.Outcome = paused ? new Paused(app.Clock.Now.AddMinutes(5), "quota", NeedsPerson: false) : new TryLater("no answer");
+        await SendAsync(app, Form());
+        var mail = await app.InDbAsync(db => db.Set<OutboxMail>().SingleAsync(Cancel));
+        Assert.Equal((MailStatus.Pending, attempts), (mail.Status, mail.Attempts));
+
+        mailer.Outcome = new Sent();
+        app.Clock.Now += TimeSpan.FromMinutes(5);
+        await app.RunHourlyJobsAsync();
+        Assert.Single(mailer.Mails);
+    }
+
+    [Fact]
+    public async Task A_form_that_cannot_be_read_says_so()
+    {
+        await using var app = await platform.AppAsync();
+        var broken = new StringContent("no parts here");
+        broken.Headers.ContentType = new("multipart/form-data") { Parameters = { new("boundary", "x") } };
+        var response = await app.CreateClient().PostAsync("/api/reports", broken, Cancel);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("unreadable", (await response.Content.ReadFromJsonAsync<ErrorResponse>(Cancel))!.Code);
+    }
+
+    [Fact]
+    public async Task A_row_Google_took_is_written_even_when_its_answer_is_cut_short()
+    {
+        using var service = new SheetsService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new StubClientFactory(_ => Task.FromResult(new HttpResponseMessage { Content = new StreamContent(new BrokenStream()) })),
+        });
+        await new GoogleSheets(service).AppendAsync("sheet", "tab", [["cell"]], Cancel);
+    }
+
+    [Fact]
+    public async Task An_address_for_reports_that_cannot_be_mailed_stops_the_start()
+    {
+        await using var app = await platform.AppAsync(host => host.UseSetting("FaultReports:NotifyEmail", "info@localhost"));
+        Assert.Contains("NotifyEmail", Assert.ThrowsAny<Exception>(() => app.CreateClient()).ToString());
+    }
+
+    [Theory]
     [InlineData(TestApp.Site, true)]
     [InlineData("https://other.example", false)]
     public async Task Only_the_clubs_site_may_read_answers_in_a_browser(string origin, bool allowed)
@@ -216,6 +264,11 @@ public sealed class FaultReportTests(PlatformFixture platform)
         var captcha = new Turnstile(http, Options.Create(new FaultReportServiceOptions { TurnstileSecret = "secret" }), NullLogger<Turnstile>.Instance);
         Assert.Equal(passes, await captcha.PassesAsync("token", "192.0.2.1", Cancel));
         Assert.False(await captcha.PassesAsync("", "192.0.2.1", Cancel));
+    }
+
+    private sealed class BrokenStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw new IOException("cut short");
     }
 
     private sealed class StubClientFactory(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) : Google.Apis.Http.HttpClientFactory

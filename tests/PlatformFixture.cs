@@ -98,10 +98,10 @@ public sealed class TestApp(string database, Action<IWebHostBuilder>? configure 
         return await work(scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
     }
 
-    public async Task<HttpResponseMessage> RunHourlyJobsAsync(string secret = JobSecret)
+    public async Task<HttpResponseMessage> RunHourlyJobsAsync(string secret = JobSecret, CancellationToken? cancellationToken = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs/hourly");
         request.Headers.Authorization = new("Bearer", secret);
-        return await CreateClient().SendAsync(request, TestContext.Current.CancellationToken);
+        return await CreateClient().SendAsync(request, cancellationToken ?? TestContext.Current.CancellationToken);
     }
 }

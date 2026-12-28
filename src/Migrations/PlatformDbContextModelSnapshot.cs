@@ -17,7 +17,7 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228075013_Initial";
+    public override string LastMigrationId => "20261228083733_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -143,6 +143,21 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("status in ('Pending', 'Sending')");
 
                 b.ToTable("outbox_mail");
+            });
+
+        modelBuilder.Entity("Fff.Platform.Shared.JobLease", b =>
+            {
+                b.Property<string>("Name")
+                    .HasColumnType("text")
+                    .HasColumnName("name");
+
+                b.Property<DateTimeOffset>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.HasKey("Name");
+
+                b.ToTable("job_lease");
             });
 #pragma warning restore 612, 618
     }

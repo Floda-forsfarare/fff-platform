@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Fff.Platform.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228075013_Initial : Migration
+public partial class _20261228083733_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -31,6 +31,18 @@ public partial class _20261228075013_Initial : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_fault_report", x => x.id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "job_lease",
+            columns: table => new
+            {
+                name = table.Column<string>(type: "text", nullable: false),
+                until = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_job_lease", x => x.name);
             });
 
         migrationBuilder.CreateTable(
@@ -77,6 +89,9 @@ public partial class _20261228075013_Initial : Migration
     {
         migrationBuilder.DropTable(
             name: "fault_report");
+
+        migrationBuilder.DropTable(
+            name: "job_lease");
 
         migrationBuilder.DropTable(
             name: "outbox_mail");

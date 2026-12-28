@@ -20,6 +20,9 @@ public sealed partial class HourlyJobsTelemetry(ILogger<HourlyJobsTelemetry> log
         LogFailed(job, exception);
     }
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Hourly job {Job} is already running and was left to that run")]
+    public partial void AlreadyRunning(string job);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Hourly job {Job} ran")]
     private partial void LogRan(string job);
 

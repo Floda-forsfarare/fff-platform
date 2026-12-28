@@ -42,7 +42,7 @@ public static class FaultReportEndpoints
             })
             .Produces<FaultReportCreatedResponse>(StatusCodes.Status201Created)
             .Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status403Forbidden)
-            .Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests)
+            .Produces<ErrorResponse>(StatusCodes.Status413PayloadTooLarge).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             // No cookie means nothing for another site to misuse.
             .DisableAntiforgery()

@@ -40,7 +40,11 @@ public sealed class GoogleSheets(SheetsService service)
             new ValueRange { Values = [.. rows.Select(row => (IList<object>)[.. row])] }, spreadsheetId, Range(tab, "A1"));
         request.ValueInputOption = SpreadsheetsResource.ValuesResource.AppendRequest.ValueInputOptionEnum.RAW;
         request.InsertDataOption = SpreadsheetsResource.ValuesResource.AppendRequest.InsertDataOptionEnum.INSERTROWS;
-        await request.ExecuteAsync(deadline.Token);
+        // The status decides: an answer cut short after it must not turn a written row into a failure,
+        // and a second row at the next try.
+        using var message = request.CreateRequest();
+        using var response = await service.HttpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        response.EnsureSuccessStatusCode();
     }
 
     /// <summary>The cells as shown, trimmed. Google leaves out empty cells at the end of a row.</summary>
