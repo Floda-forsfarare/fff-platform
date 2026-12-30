@@ -1,5 +1,6 @@
 using Fff.Platform.FaultReports;
 using Fff.Platform.Mail;
+using Fff.Platform.Membership;
 using Fff.Platform.Shared;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +18,7 @@ builder.AddPublicForms();
 builder.AddHourlyJobs();
 builder.AddMail();
 builder.AddFaultReports();
+builder.AddMembership();
 
 var app = builder.Build();
 
@@ -44,5 +46,6 @@ app.MapGet("/health", async (PlatformDbContext db, CancellationToken cancellatio
 
 app.MapHourlyJobs();
 app.MapFaultReports();
+app.MapMembership();
 
 app.Run();

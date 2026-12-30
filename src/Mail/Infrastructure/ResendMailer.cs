@@ -21,7 +21,8 @@ public sealed class ResendMailer(HttpClient http, IOptions<ResendOptions> resend
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", resend.Value.ApiKey) },
             Content = JsonContent.Create(
-                new ResendMail(options.Value.From, [to], mail.Subject, mail.Text, mail.Html, options.Value.ReplyTo),
+                new ResendMail(options.Value.From, [to], mail.Subject, mail.Text, mail.Html, options.Value.ReplyTo,
+                    [.. mail.Images.Select(image => new ResendAttachment(image.Content, image.FileName, image.ContentId, image.ContentType))]),
                 ResendJson.Default.ResendMail),
         };
         request.Headers.Add("Idempotency-Key", idempotencyKey);
@@ -59,10 +60,12 @@ public sealed class ResendMailer(HttpClient http, IOptions<ResendOptions> resend
     }
 }
 
-internal sealed record ResendMail(string From, string[] To, string Subject, string Text, string Html, string ReplyTo)
+internal sealed record ResendMail(string From, string[] To, string Subject, string Text, string Html, string ReplyTo, ResendAttachment[] Attachments)
 {
     public override string ToString() => nameof(ResendMail);
 }
+
+internal sealed record ResendAttachment(byte[] Content, string Filename, string ContentId, string ContentType);
 
 internal sealed record ResendError(string? Name);
 

@@ -1,6 +1,9 @@
 namespace Fff.Platform.Mail.Core;
 
-public sealed record RenderedMail(string Subject, string Text, string Html)
+/// <summary>A picture inside the mail, shown in its HTML as cid:&lt;ContentId&gt;.</summary>
+public sealed record InlineImage(string ContentId, string FileName, string ContentType, byte[] Content);
+
+public sealed record RenderedMail(string Subject, string Text, string Html, params IReadOnlyList<InlineImage> Images)
 {
     public override string ToString() => nameof(RenderedMail);
 }

@@ -5,6 +5,9 @@ namespace Fff.Platform.Shared;
 
 public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext> options) : DbContext(options)
 {
+    protected override void ConfigureConventions(ModelConfigurationBuilder configuration) =>
+        configuration.Properties<Money>().HaveConversion<MoneyConverter>();
+
     /// <summary>Each slice's entity configurations are found by scan, so this never names a slice.</summary>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
