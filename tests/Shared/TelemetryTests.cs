@@ -32,7 +32,7 @@ public sealed class TelemetryTests(PlatformFixture platform)
     public async Task The_application_exports_no_personal_data_in_logs()
     {
         var exported = new ConcurrentQueue<string>();
-        await using var app = platform.App(host => host.ConfigureTestServices(services =>
+        await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services =>
             services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddProcessor(new Capture<LogRecord>(r =>
                 exported.Enqueue($"{r.Body} {r.FormattedMessage} {r.Exception} {string.Join(' ', r.Attributes ?? [])}"))))));
 
@@ -53,7 +53,7 @@ public sealed class TelemetryTests(PlatformFixture platform)
     public async Task The_application_exports_no_query_string_in_traces(int delayMs)
     {
         var exported = new ConcurrentQueue<string>();
-        await using var app = platform.App(host => host.ConfigureTestServices(services =>
+        await using var app = await platform.AppAsync(host => host.ConfigureTestServices(services =>
             services.ConfigureOpenTelemetryTracerProvider(tracing => tracing
                 .AddProcessor(new Capture<Activity>(_ => Thread.Sleep(delayMs)))
                 .AddProcessor(new Capture<Activity>(a => exported.Enqueue(string.Join(' ', a.TagObjects)))))));

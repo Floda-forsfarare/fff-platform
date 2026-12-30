@@ -1,5 +1,5 @@
 # The local environment's database: throwaway password, reachable from this computer only.
-# Start everything: docker compose up -d --wait && dotnet run --project src
+# Start everything: docker compose up -d --wait && dotnet run --project src -- migrate && dotnet run --project src
 services:
   postgres:
     image: postgres:17
