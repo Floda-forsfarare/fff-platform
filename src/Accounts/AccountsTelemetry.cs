@@ -14,6 +14,16 @@ public sealed partial class AccountsTelemetry(ILogger<AccountsTelemetry> logger,
         LogLogin(outcome);
     }
 
+    /// <summary>Only the type of the fault: its message may hold what the visitor's address bar did.</summary>
+    public void GoogleFailed(Exception? failure)
+    {
+        _logins.Add(1, "google_failed");
+        LogGoogleFailed(failure?.GetType().Name, failure?.InnerException?.GetType().Name);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sign-in with Google failed: {Failure} {Cause}. When it fails for everyone, check the client's settings")]
+    private partial void LogGoogleFailed(string? failure, string? cause);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "A password was set")]
     public partial void PasswordSet();
 

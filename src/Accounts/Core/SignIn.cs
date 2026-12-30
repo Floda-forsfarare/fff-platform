@@ -6,13 +6,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fff.Platform.Accounts.Core;
 
-/// <summary>Signs in with a mailed code, which the first time makes the account, or with a password.</summary>
+/// <summary>Signs in with an address shown to be the visitor's, which the first time makes the account, or with a password.</summary>
 public sealed class SignIn(PlatformDbContext db, UserManager<Account> accounts, AccessRules access, LoginCodes codes, AttemptLimits limits, TimeProvider time, AccountsTelemetry telemetry)
 {
     private static readonly Failure WrongCode = new(FailureKind.Invalid, "wrong_code", "Koden stämmer inte eller har gått ut. Prova igen, eller be om en ny kod.");
 
     // One answer for a wrong password, no password, no account and too many tries.
     private static readonly Failure WrongPassword = new(FailureKind.Invalid, "wrong_password", "Adressen eller lösenordet stämmer inte. Du kan också logga in med en kod via mejl.");
+
+    private static readonly Failure NoMember = new(FailureKind.Refused, "not_a_member", "Adressen hör inte till någon medlem.");
 
     // Of nothing anyone knows, to spend the same time on an address without a password.
     private static readonly string OtherHash = new PasswordHasher<Account>().HashPassword(new Account(), Guid.NewGuid().ToString());
@@ -45,6 +47,17 @@ public sealed class SignIn(PlatformDbContext db, UserManager<Account> accounts, 
         }
         await limits.ClearPasswordAsync(account!, cancellationToken);
         return await FinishAsync(account, email, WrongPassword, cancellationToken);
+    }
+
+    /// <summary>With an address someone we trust says is the visitor's. Null when they do not.</summary>
+    public async Task<Result<Account>> WithShownAddressAsync(string? address, CancellationToken cancellationToken)
+    {
+        if (Email.Parse(address?.ToLowerInvariant()) is not { } email || await access.OfAsync(email.Address, cancellationToken) is null)
+        {
+            telemetry.Login("shown_address_refused");
+            return NoMember;
+        }
+        return await FinishAsync(await accounts.FindByEmailAsync(email.Address), email, NoMember, cancellationToken);
     }
 
     private async Task<Result<Account>> FinishAsync(Account? existing, Email email, Failure refusal, CancellationToken cancellationToken)

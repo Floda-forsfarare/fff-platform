@@ -76,6 +76,10 @@ public static class AccountEndpoints
             await StartSessionAsync(await signIn.WithPasswordAsync(request.Email, request.Password, cancellationToken), SignInMethod.Password, context, time))
             .Produces(StatusCodes.Status204NoContent).Produces<ErrorResponse>(StatusCodes.Status400BadRequest).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
 
+        // A page to go to, not to call: it sends the browser on to Google.
+        login.MapGet("/google", GoogleLogin.StartAsync)
+            .Produces(StatusCodes.Status302Found).Produces<ErrorResponse>(StatusCodes.Status404NotFound).Produces<ErrorResponse>(StatusCodes.Status429TooManyRequests);
+
         // Open, so that signing out works also when the session is over.
         api.MapPost("/logout", async (HttpContext context, EndSessions endSessions) =>
         {

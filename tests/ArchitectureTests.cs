@@ -20,6 +20,7 @@ public sealed partial class ArchitectureTests(PlatformFixture platform)
         Assert.Equal(
         [
             "GET /api/g/floda-forsfarare/offer",
+            "GET /api/login/google",
             "GET /api/reports",
             "GET /api/reports/photos/{key:guid}",
             "GET /health",
