@@ -61,16 +61,24 @@ version. Written on 2026-12-25 from its code, comments, tests and migrations. It
 - **Keep:** Always look a key up before creating it. Creating is not repeatable; revoking is.
 - **Keep:** The key's alias tag is what the lookup finds: `<club>-<season>-m<first 12 hex digits of the
   SHA-256 of the lowercased address>`. Same format in .NET, or members with a key get a second one.
-- **Change:** A key follows from being a member in the register for the season, not from a signup in our
-  form. Leaving the club revokes it.
+- **Change:** A key is ordered in the same transaction as the payment, and one that fails is tried again
+  every hour. After three attempts it reaches a person. The old API tried twice and then left it.
+- **Later:** A key follows from being a member in the register for the season, not from a signup in our
+  form. Leaving the club revokes it. Both need the register.
 - **Keep:** Never use Parakey's batch, sync or filter-delete endpoints. A loose filter could delete
   real members' keys.
 - **Keep:** Set no dates on a key. The season's dates are on the access in Parakey, which refuses keys
-  with dates of their own. The access must be changed to the next season's every 1 December.
+  with dates of their own. Every season has an access of its own in `Parakey:Accesses`: add the next
+  one before 1 December.
 - **Keep:** An allowlist decides who can get a key while testing. Without one, made-up signups create
-  real keys to a real door.
+  real keys to a real door. `ClubhouseKeys:AllowedEmails` is empty by default, which is nobody. Keys
+  held back by it are created once it allows them. Before setting "everyone" where signups have been
+  paid, park the unfinished rows of addresses whose key the board made by hand: set `next_attempt_at` to
+  9999-01-01. Do not delete them, since a later signup with the address would order the key again. A key
+  made by hand has no alias tag, so the member would get a second one. For
+  an address with such a key and no row, add a parked row, in lowercase, before it can sign up.
 - **Keep:** One time limit for the whole key step. A call that was given up on may still have created
-  the key, so the alert says "may not have been created".
+  the key, so the next attempt looks first, and the alert says "may not have been created".
 - **Keep:** Before revoking a shared key, check that nobody else who holds it should keep access.
 - **Watch out:** The lookup puts the member's email address in the URL. Keep it out of traces.
 

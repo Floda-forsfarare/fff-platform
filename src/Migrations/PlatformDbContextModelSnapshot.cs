@@ -17,7 +17,7 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228084113_Membership";
+    public override string LastMigrationId => "20261228084925_ClubhouseKeys";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,54 @@ partial class PlatformDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Fff.Platform.ClubhouseKeys.Core.ClubhouseKey", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Address")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("address");
+
+                b.Property<DateTimeOffset?>("AlertedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("alerted_at");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<DateTimeOffset>("NextAttemptAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_attempt_at");
+
+                b.Property<DateTimeOffset>("OrderedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ordered_at");
+
+                b.Property<string>("ParakeyId")
+                    .HasColumnType("text")
+                    .HasColumnName("parakey_id");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("reference");
+
+                b.Property<int>("Season")
+                    .HasColumnType("integer")
+                    .HasColumnName("season");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Address", "Season")
+                    .IsUnique();
+
+                b.ToTable("clubhouse_key");
+            });
 
         modelBuilder.Entity("Fff.Platform.FaultReports.Core.FaultReport", b =>
             {

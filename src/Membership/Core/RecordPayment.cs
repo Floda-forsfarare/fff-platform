@@ -1,3 +1,4 @@
+using Fff.Platform.ClubhouseKeys.Core;
 using Fff.Platform.Mail.Core;
 using Fff.Platform.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,7 @@ namespace Fff.Platform.Membership.Core;
 /// The provider says a signup is paid, which is what makes it count. The payment and everything it
 /// leads to are saved together, so nothing after it can fail the webhook or be done twice.
 /// </summary>
-public sealed class RecordPayment(PlatformDbContext db, IMailbox mailbox, ISignupSheet sheet, TimeProvider time, MembershipTelemetry telemetry)
+public sealed class RecordPayment(PlatformDbContext db, IMailbox mailbox, IClubhouseKeys keys, ISignupSheet sheet, TimeProvider time, MembershipTelemetry telemetry)
 {
     public async Task RunAsync(PaidCheckout paid, CancellationToken cancellationToken)
     {
@@ -41,12 +42,14 @@ public sealed class RecordPayment(PlatformDbContext db, IMailbox mailbox, ISignu
         household.Paid(now);
         mailbox.Queue(household.PrimaryEmail, ReceiptMail.TemplateName, ReceiptMail.PayloadOf(household), MembershipJson.Default.ReceiptPayload);
         await db.SaveChangesAsync(cancellationToken);
+        // Everyone gets one, gym or not.
+        await keys.OrderAsync(household.People.Select(household.KeyAddressOf), household.Season, household.Reference, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         telemetry.Paid(household.Reference, household.Total);
 
         // Kept from here on: what fails now is done by the hourly job.
-        await WriteToSheetAsync(household);
-        await mailbox.SendDueAsync();
+        // At the same time, since the payment provider waits for the answer.
+        await Task.WhenAll(WriteToSheetAsync(household), mailbox.SendDueAsync(), keys.CreateDueAsync());
     }
 
     private async Task WriteToSheetAsync(Household household)

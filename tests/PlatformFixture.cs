@@ -87,6 +87,7 @@ public sealed class TestApp(string database, Action<IWebHostBuilder>? configure 
             .UseSetting("Site:Origins:0", Site)
             .UseSetting("Site:ApiUrl", "https://api.example")
             .UseSetting("Jobs:Secret", JobSecret)
+            .UseSetting("ClubhouseKeys:AllowedEmails", "everyone")
             .UseSetting("Membership:SignupOpen", "true")
             .UseSetting("Membership:SealingKey", Convert.ToBase64String(new byte[32]))
             .ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
