@@ -1,0 +1,10 @@
+**
+!global.json
+!Directory.Build.props
+!.editorconfig
+!src
+**/bin
+**/obj
+**/appsettings.Development.json
+**/appsettings.*.local.json
+**/.env*

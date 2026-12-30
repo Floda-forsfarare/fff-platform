@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+TestResults/
+
+# Secrets: never commit
+.env
+.env.*
+appsettings.*.local.json
+
+# Private working notes: this repository is public
+/fff-platform-notes.md

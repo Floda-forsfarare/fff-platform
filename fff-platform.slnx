@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Fff.Platform.csproj" />
+  <Project Path="tests/Fff.Platform.Tests.csproj" />
+</Solution>
