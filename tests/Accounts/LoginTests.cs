@@ -1,5 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Fff.Platform.Accounts.Core;
@@ -7,11 +11,16 @@ using Fff.Platform.Mail.Core;
 using Fff.Platform.Mail.Infrastructure;
 using Fff.Platform.Membership.Core;
 using Fff.Platform.Shared;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Fff.Platform.Tests.Accounts;
 
@@ -270,6 +279,37 @@ public sealed partial class LoginTests(PlatformFixture platform)
     }
 
     [Fact]
+    public async Task A_cookie_from_an_older_version_is_refused_and_not_a_fault()
+    {
+        await using var app = await AppAsync();
+        using var _ = await SignedInAsync(app, Board);
+        var account = await app.InDbAsync(db => db.Set<Account>().SingleAsync(Cancel));
+        const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new(ClaimTypes.NameIdentifier, account.Id.ToString()), new("stamp", account.SecurityStamp!),
+                new("signed_in_at", app.Clock.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
+            ], scheme)), scheme);
+        using var browser = Browser(app);
+        browser.DefaultRequestHeaders.Add("Cookie", $"__Host-session={app.Service<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme).TicketDataFormat.Protect(ticket)}");
+        Assert.Equal(HttpStatusCode.Unauthorized, await MeStatusAsync(browser));
+    }
+
+    [Fact]
+    public async Task A_save_that_began_before_a_sign_in_does_not_undo_its_time()
+    {
+        await using var app = await AppAsync();
+        using var first = await SignedInAsync(app, Board);
+        await using var scope = app.Services.CreateAsyncScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+        var loaded = (await accounts.FindByEmailAsync(Board))!;
+        app.Clock.Now += TimeSpan.FromDays(1);
+        using var second = await SignedInAsync(app, Board);
+        Assert.False((await accounts.UpdateSecurityStampAsync(loaded)).Succeeded);
+        Assert.Equal(app.Clock.Now, (await app.InDbAsync(db => db.Set<Account>().SingleAsync(Cancel))).LastSignInAt);
+    }
+
+    [Fact]
     public async Task One_address_cannot_use_up_everyones_mail()
     {
         await using var app = await AppAsync();
@@ -410,17 +450,40 @@ public sealed partial class LoginTests(PlatformFixture platform)
     [Fact]
     public async Task The_keys_that_sign_sessions_are_encrypted_with_the_certificate()
     {
-        using var rsa = System.Security.Cryptography.RSA.Create(2048);
-        using var certificate = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=test", rsa, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1)
-            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(-1));
-        var pfx = Convert.ToBase64String(certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx));
-        await using var app = await platform.AppAsync(host => host.UseSetting("Accounts:KeyCertificate", pfx));
-
-        // Also one that has expired: nobody but us needs to trust it.
-        var protector = app.Service<CodeProtector>();
-        Assert.Equal("123456", protector.Unprotect(protector.Protect("123456")));
+        await using var app = await platform.AppAsync(host => host.UseSetting("Accounts:KeyCertificate", NewCertificate()));
+        app.Service<CodeProtector>().Protect("123456");
         var xml = (await app.InDbAsync(db => db.Set<DataProtectionKey>().SingleAsync(Cancel))).Xml!;
         Assert.Contains("EncryptedData", xml);
         Assert.DoesNotContain("<value>", xml);
+    }
+
+    [Fact]
+    public async Task What_was_encrypted_can_be_read_after_a_restart_and_with_a_new_certificate()
+    {
+        var (old, next, last) = (NewCertificate(), NewCertificate(), NewCertificate());
+        await using var first = await platform.AppAsync(host => host.UseSetting("Accounts:KeyCertificate", old));
+        var secret = first.Service<CodeProtector>().Protect("123456");
+        var database = first.Service<IConfiguration>()["ConnectionStrings:Database"]!;
+
+        Assert.Equal("123456", await ReadAsync(old, previous: ""));
+        Assert.Equal("123456", await ReadAsync(next, previous: old));
+        Assert.Equal("123456", await ReadAsync(last, previous: $"{next}, {old}"));
+        Assert.Null(await ReadAsync(next, previous: ""));
+
+        async Task<string?> ReadAsync(string current, string previous)
+        {
+            await using var app = await platform.AppAsync(host => host.UseSetting("ConnectionStrings:Database", database)
+                .UseSetting("Accounts:KeyCertificate", current).UseSetting("Accounts:PreviousKeyCertificates", previous));
+            return app.Service<CodeProtector>().Unprotect(secret);
+        }
+    }
+
+    /// <summary>One that has expired: nobody but us needs to trust it.</summary>
+    private static string NewCertificate()
+    {
+        using var rsa = RSA.Create(2048);
+        using var certificate = new CertificateRequest("CN=test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(-1));
+        return Convert.ToBase64String(certificate.Export(X509ContentType.Pfx));
     }
 }

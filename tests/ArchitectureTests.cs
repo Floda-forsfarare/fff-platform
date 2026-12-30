@@ -28,6 +28,7 @@ public sealed partial class ArchitectureTests(PlatformFixture platform)
             "POST /api/jobs/hourly",
             "POST /api/login",
             "POST /api/login/code",
+            "POST /api/login/password",
             "POST /api/logout",
             "POST /api/reports",
             "POST /api/signup",

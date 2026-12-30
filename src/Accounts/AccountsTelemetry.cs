@@ -14,6 +14,9 @@ public sealed partial class AccountsTelemetry(ILogger<AccountsTelemetry> logger,
         LogLogin(outcome);
     }
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "A password was set")]
+    public partial void PasswordSet();
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Login: {Outcome}")]
     private partial void LogLogin(string outcome);
 }
