@@ -1,3 +1,4 @@
+using Fff.Platform.Accounts;
 using Fff.Platform.ClubhouseKeys;
 using Fff.Platform.FaultReports;
 using Fff.Platform.Mail;
@@ -21,6 +22,7 @@ builder.AddMail();
 builder.AddFaultReports();
 builder.AddMembership();
 builder.AddClubhouseKeys();
+builder.AddAccounts();
 
 var app = builder.Build();
 
@@ -35,6 +37,8 @@ if (args is ["migrate"])
 app.UseErrors();
 app.UseCors();
 app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapOpenApi().AllowAnonymous();
 
 // Asks the database, so never point a host's repeated probe at it: that would keep Neon awake.
@@ -49,5 +53,6 @@ app.MapGet("/health", async (PlatformDbContext db, CancellationToken cancellatio
 app.MapHourlyJobs();
 app.MapFaultReports();
 app.MapMembership();
+app.MapAccounts();
 
 app.Run();

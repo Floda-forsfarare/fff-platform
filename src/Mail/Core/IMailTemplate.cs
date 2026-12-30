@@ -16,5 +16,14 @@ public interface IMailTemplate
 {
     string Name { get; }
 
+    /// <summary>Someone waits for it: it goes first, and has a part of the day's budget to itself.</summary>
+    bool IsUrgent => false;
+
+    /// <summary>
+    /// For a mail that is worth nothing after this long, or once a newer one of its kind is queued to
+    /// the same address: it is then not sent. Null for one that is always worth sending.
+    /// </summary>
+    TimeSpan? Lifetime => null;
+
     RenderedMail Render(string payload);
 }

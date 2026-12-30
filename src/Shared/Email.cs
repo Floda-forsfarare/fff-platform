@@ -17,7 +17,7 @@ public sealed partial record Email
     public string Address { get; }
 
     public static Email? Parse(string? text) =>
-        text?.Trim() is { Length: > 0 and <= MaxLength } address && Shape().IsMatch(address) ? new Email(address) : null;
+        text?.Trim() is { Length: > 0 and <= MaxLength } address && Shape().IsMatch(address) && !address.Any(char.IsControl) ? new Email(address) : null;
 
     public override string ToString() => "[email]";
 }

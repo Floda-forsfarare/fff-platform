@@ -1,10 +1,13 @@
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fff.Platform.Shared;
 
-public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext> options) : DbContext(options)
+public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration) =>
         configuration.Properties<Money>().HaveConversion<MoneyConverter>();
 

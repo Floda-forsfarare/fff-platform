@@ -8,6 +8,8 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
 {
     /// <summary>Just under the 100 a day of Resend's free plan.</summary>
     public const int DailyBudget = 95;
+    /// <summary>What of it only urgent mail may use, so that receipts and reports never stop a login.</summary>
+    public const int UrgentReserve = 25;
     public const int MaxAttempts = 8;
     private const int Batch = 20;
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(10);
@@ -15,6 +17,7 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
+        await DropOutdatedAsync(now, cancellationToken);
         var room = DailyBudget - await UsedTodayAsync(now, cancellationToken);
         if (room <= 0)
         {
@@ -22,7 +25,12 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
             return;
         }
 
-        var due = await ClaimAsync(now, Math.Min(Batch, room), cancellationToken);
+        var due = await ClaimAsync(now, Math.Min(Batch, room), urgent: true, cancellationToken);
+        var ordinary = Math.Min(Batch, room - UrgentReserve) - due.Count;
+        if (ordinary > 0)
+            due.AddRange(await ClaimAsync(now, ordinary, urgent: false, cancellationToken));
+        else if (room <= UrgentReserve)
+            telemetry.BudgetUsed(DailyBudget - UrgentReserve);
         for (var i = 0; i < due.Count; i++)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -60,6 +68,24 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
             await db.SaveChangesAsync(CancellationToken.None);
         }
     }
+
+    /// <summary>Before any mail is claimed, so that one out of date never uses the budget.</summary>
+    private async Task DropOutdatedAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        foreach (var template in templates)
+        {
+            if (template.Lifetime is not { } lifetime)
+                continue;
+            await db.Database.ExecuteSqlAsync($"""
+                update outbox_mail as mail set status = 'Failed', last_error = 'Out of date'
+                where template = {template.Name} and (status = 'Pending' or (status = 'Sending' and next_attempt_at <= {now}))
+                  and (created_at <= {now - lifetime}
+                    or exists (select from outbox_mail as newer where newer.template = mail.template and newer."to" = mail."to" and newer.created_at > mail.created_at))
+                """, cancellationToken);
+        }
+    }
+
+    private string[] UrgentTemplates => [.. templates.Where(template => template.IsUrgent).Select(template => template.Name)];
 
     private void GiveUp(OutboxMail mail, string reason)
     {
@@ -102,12 +128,12 @@ public sealed class SendDueMail(PlatformDbContext db, IMailer mailer, IEnumerabl
     /// Takes due mails for this pass alone. A lease and not a lock, so nothing is held while the
     /// provider is called, and a pass that died leaves its mails to a later one.
     /// </summary>
-    private async Task<List<OutboxMail>> ClaimAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken) =>
+    private async Task<List<OutboxMail>> ClaimAsync(DateTimeOffset now, int limit, bool urgent, CancellationToken cancellationToken) =>
         [.. (await db.Set<OutboxMail>().FromSql($"""
             update outbox_mail set status = 'Sending', attempts = attempts + 1, next_attempt_at = {now + Lease}
             where id in (
               select id from outbox_mail
-              where status in ('Pending', 'Sending') and next_attempt_at <= {now}
+              where status in ('Pending', 'Sending') and next_attempt_at <= {now} and (template = any({UrgentTemplates})) = {urgent}
               order by next_attempt_at, created_at
               limit {limit}
               for update skip locked)

@@ -1,0 +1,79 @@
+using System.Globalization;
+using System.Security.Claims;
+using Fff.Platform.Accounts.Core;
+using Fff.Platform.Shared;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
+
+namespace Fff.Platform.Accounts.Endpoints;
+
+/// <summary>
+/// The site's session cookie. It says only which account signed in and when. What that gives is looked
+/// up on every request, so who leaves the club or the board loses it at once.
+/// </summary>
+public static class Session
+{
+    private const string Stamp = "stamp";
+    private const string SignedInAt = "signed_in_at";
+
+    public static void Configure(CookieAuthenticationOptions cookie)
+    {
+        // "__Host-" makes the browser refuse it from another subdomain, or without https.
+        cookie.Cookie.Name = "__Host-session";
+        cookie.Cookie.HttpOnly = true;
+        cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        cookie.Cookie.SameSite = SameSiteMode.Lax;
+        cookie.ExpireTimeSpan = Access.LongestSession;
+        cookie.SlidingExpiration = false;
+        cookie.Events.OnValidatePrincipal = ValidateAsync;
+        // An API answers with a status, never a login page.
+        cookie.Events.OnRedirectToLogin = context => new Failure(FailureKind.NotSignedIn, "not_signed_in", "Du behöver logga in.").ToHttp().ExecuteAsync(context.HttpContext);
+        cookie.Events.OnRedirectToAccessDenied = context => new Failure(FailureKind.Refused, "not_allowed", "Du har inte behörighet till det här.").ToHttp().ExecuteAsync(context.HttpContext);
+    }
+
+    public static Task StartAsync(HttpContext context, Account account, DateTimeOffset now) => context.SignInAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme,
+        PrincipalOf([
+            new(ClaimTypes.NameIdentifier, account.Id.ToString()),
+            new(Stamp, account.SecurityStamp!),
+            new(SignedInAt, now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
+        ]),
+        new AuthenticationProperties { IsPersistent = true });
+
+    /// <summary>What the signed in account may do. Only for endpoints that require login.</summary>
+    public static Access AccessOf(this HttpContext context) =>
+        context.Features.Get<Access>() ?? throw new InvalidOperationException("Nobody is signed in");
+
+    /// <summary>Also when the session gives nothing just now: the membership may come back, and the session with it.</summary>
+    public static async Task EndAsync(HttpContext context, EndSessions endSessions)
+    {
+        if (context.Features.Get<CookieAccount>() is { } account)
+            await endSessions.OfAsync(account.Id, context.RequestAborted);
+        await context.SignOutAsync();
+    }
+
+    /// <summary>Whose cookie it is, when no logout or other change has ended it.</summary>
+    private sealed record CookieAccount(Guid Id);
+
+    private static async Task ValidateAsync(CookieValidatePrincipalContext context)
+    {
+        var (services, principal) = (context.HttpContext.RequestServices, context.Principal!);
+        var account = await services.GetRequiredService<UserManager<Account>>().GetUserAsync(principal);
+        var isCurrent = account is not null && account.SecurityStamp == principal.FindFirstValue(Stamp);
+        if (isCurrent)
+            context.HttpContext.Features.Set(new CookieAccount(account!.Id));
+        var access = isCurrent ? await services.GetRequiredService<AccessRules>().OfAsync(account!.Email!, context.HttpContext.RequestAborted) : null;
+        var signedInAt = DateTimeOffset.FromUnixTimeSeconds(long.Parse(principal.FindFirstValue(SignedInAt)!, CultureInfo.InvariantCulture));
+        if (access is null || services.GetRequiredService<TimeProvider>().GetUtcNow() - signedInAt > access.SessionLength)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return;
+        }
+        context.HttpContext.Features.Set(access);
+        context.ReplacePrincipal(PrincipalOf([.. principal.Claims, new(ClaimTypes.Role, access.Role.ToString())]));
+    }
+
+    private static ClaimsPrincipal PrincipalOf(IEnumerable<Claim> claims) => new(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+}

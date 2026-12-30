@@ -20,6 +20,8 @@ public static class MailModule
     {
         builder.AddValidatedOptions<MailOptions>("Mail");
         builder.Services.AddSingleton<MailTelemetry>()
+            .AddSingleton<UnfinishedMail>()
+            .AddHostedService(services => services.GetRequiredService<UnfinishedMail>())
             .AddScoped<SendDueMail>()
             .AddScoped<IMailbox, Mailbox>()
             .AddScoped<IHourlyJob, MailJob>();

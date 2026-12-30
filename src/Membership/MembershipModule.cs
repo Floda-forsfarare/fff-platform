@@ -49,6 +49,7 @@ public static class MembershipModule
             .AddSingleton<SignupAttempts>()
             .AddSingleton<IMailTemplate, ReceiptMail>()
             .AddSingleton<Shop>()
+            .AddScoped<IMembers, Members>()
             .AddScoped<StartSignup>()
             .AddScoped<RecordPayment>()
             .AddScoped<IHourlyJob, MembershipJob>();
